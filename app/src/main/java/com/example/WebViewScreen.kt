@@ -272,6 +272,7 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
                                     }
                                 } else if (host != null && !host.contains("aflixx.vercel.app")) {
                                     // Direct link - trigger download resolver directly
+                                    android.widget.Toast.makeText(context, "Resolving download...", android.widget.Toast.LENGTH_SHORT).show()
                                     coroutineScope.launch(Dispatchers.IO) {
                                         try {
                                             val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -348,8 +349,9 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
     if (downloadConfirmUrl != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { downloadConfirmUrl = null },
-            title = { Text("Confirm Download") },
-            text = { Text("Do you want to download ${downloadConfirmName}?") },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            title = { Text("Confirm Download", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+            text = { Text("Do you want to download ${downloadConfirmName}?", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
             confirmButton = {
                 Button(onClick = {
                     val url = downloadConfirmUrl!!
@@ -364,13 +366,13 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
                         .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
                     downloadManager.enqueue(request)
                     android.widget.Toast.makeText(context, "Download started: $fileName", android.widget.Toast.LENGTH_SHORT).show()
-                }, colors = ButtonDefaults.buttonColors(containerColor = RedPrimary)) {
-                    Text("Download", color = Color.White)
+                }, colors = ButtonDefaults.buttonColors(containerColor = RedPrimary), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                    Text("Download", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { downloadConfirmUrl = null }) {
-                    Text("Cancel", color = Color.Gray)
+                androidx.compose.material3.TextButton(onClick = { downloadConfirmUrl = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                    Text("Cancel", color = Color.Gray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
             },
             containerColor = Color(0xFF1E1E1E),

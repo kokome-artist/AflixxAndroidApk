@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Downloading
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
@@ -91,7 +92,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 }
                 cursor.close()
             }
-            activeDownloads = list
+            activeDownloads = list.sortedBy { it.id }
 
             // Update Local Files, filtering out anything currently downloading
             val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
@@ -99,14 +100,14 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 file.extension in listOf("mp4", "mkv", "m3u8", "srt", "vtt") && !activeDownloads.any { it.title == file.name }
             }?.toList() ?: emptyList()
 
-            delay(1000)
+            delay(2500)
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Downloads", color = Color.White) },
+                title = { Text("Downloads", color = Color.White, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -119,14 +120,14 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
     ) { padding ->
         if (files.isEmpty() && activeDownloads.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No downloaded videos yet.", color = Color.Gray)
+                Text("No downloaded videos yet.", color = Color.Gray, fontWeight = FontWeight.Bold)
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 // Active Downloads Section
                 if (activeDownloads.isNotEmpty()) {
                     item {
-                        Text("Downloading...", color = Color.Gray, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
+                        Text("Downloading...", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
                     items(activeDownloads) { download ->
                         Row(
@@ -154,12 +155,10 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                     android.app.DownloadManager.STATUS_FAILED -> "Failed - Tap X to remove"
                                     android.app.DownloadManager.STATUS_PAUSED -> "Paused"
                                     else -> {
-                                        val speedStr = if (download.speedBytesPerSec > 1024 * 1024) {
+                                        val speedStr = if (download.speedBytesPerSec >= 1024 * 1024) {
                                             String.format(java.util.Locale.US, "%.1f MB/s", download.speedBytesPerSec / (1024f * 1024f))
-                                        } else if (download.speedBytesPerSec > 1024) {
-                                            String.format(java.util.Locale.US, "%.1f KB/s", download.speedBytesPerSec / 1024f)
                                         } else {
-                                            ""
+                                            String.format(java.util.Locale.US, "%.0f KB/s", download.speedBytesPerSec / 1024f)
                                         }
                                         
                                         val etaStr = if (download.etaSeconds > 0) {
@@ -185,10 +184,23 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 Text(statusText, color = statusColor, style = MaterialTheme.typography.bodySmall)
                             }
                             Row {
+                                val isPaused = download.status == android.app.DownloadManager.STATUS_PAUSED || 
+                                               download.status == 193 || download.status == 194 || download.status == 195
+                                val playPauseIcon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause
+                                val playPauseTint = if (isPaused) Color.White else Color.Gray
+                                
                                 IconButton(onClick = { 
-                                    android.widget.Toast.makeText(context, "Pause/Resume is handled automatically by Android System", android.widget.Toast.LENGTH_SHORT).show()
+                                    try {
+                                        val values = android.content.ContentValues()
+                                        values.put("allowed_network_types", if (isPaused) 3 else 0) 
+                                        values.put("control", 0) // Always set control to 0 to resume immediately
+                                        val uri = android.net.Uri.parse("content://downloads/my_downloads/${download.id}")
+                                        context.contentResolver.update(uri, values, null, null)
+                                    } catch (e: Exception) {
+                                        android.widget.Toast.makeText(context, "Error: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 }) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Pause", tint = Color.Gray)
+                                    Icon(playPauseIcon, contentDescription = "Pause/Resume", tint = playPauseTint)
                                 }
                                 IconButton(onClick = { downloadManager.remove(download.id) }) {
                                     Icon(Icons.Default.Close, contentDescription = "Cancel", tint = Color.Gray)
@@ -202,7 +214,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 // Completed Downloads Section
                 if (files.isNotEmpty()) {
                     item {
-                        Text("Completed", color = Color.Gray, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
+                        Text("Completed", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
                     items(files) { file ->
                         Row(

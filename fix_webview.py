@@ -1,9 +1,10 @@
 import re
 
 with open('app/src/main/java/com/example/WebViewScreen.kt', 'r') as f:
-    content = f.read()
+    wvs = f.read()
 
-content = content.replace('Modifier.androidx.compose.foundation.layout.', 'Modifier.')
+wvs = wvs.replace('RoundedCornerShape(4.dp)', 'RoundedCornerShape(12.dp)')
 
 with open('app/src/main/java/com/example/WebViewScreen.kt', 'w') as f:
-    f.write(content)
+    f.write(wvs)
+

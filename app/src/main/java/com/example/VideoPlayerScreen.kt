@@ -58,6 +58,9 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,14 +84,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 
 fun formatVideoTitle(rawTitle: String): String {
-    val title = rawTitle.substringBeforeLast(".").replace(".", " ").replace("_", " ").trim()
+    var title = rawTitle
+    if (title.contains(".")) {
+        title = title.substringBeforeLast(".")
+    }
+    title = title.replace(".", " ").replace("_", " ").trim()
     
     val yearRegex = Regex("""\(?(20\d{2}|19\d{2})\)?""")
-    val sxxExxRegex = Regex("""S(\d{1,2})\s*E(\d{1,2})""", RegexOption.IGNORE_CASE)
-    val exxRegex = Regex("""E(\d{1,2})""", RegexOption.IGNORE_CASE)
+    val sxxExxRegex = Regex("""S(\d{1,2})\s*E(\d{1,2})(?:\s*[-_]\s*E?(\d{1,2})|\s+E(\d{1,2}))?""", RegexOption.IGNORE_CASE)
+    val exxRegex = Regex("""E(\d{1,2})(?:\s*[-_]\s*E?(\d{1,2})|\s+E(\d{1,2}))?""", RegexOption.IGNORE_CASE)
+    val seasonRegex = Regex("""Season\s*(\d{1,2})""", RegexOption.IGNORE_CASE)
+    val completeRegex = Regex("""Complete""", RegexOption.IGNORE_CASE)
     val qualityRegex = Regex("""(720p|1080p|480p|360p|2160p|4K)""", RegexOption.IGNORE_CASE)
     
     val yearMatch = yearRegex.find(title)
+    
     var baseName = ""
     var afterName = title
     var year = ""
@@ -96,13 +106,18 @@ fun formatVideoTitle(rawTitle: String): String {
     if (yearMatch != null) {
         year = yearMatch.groupValues[1]
         baseName = title.substring(0, yearMatch.range.first).trim()
-        afterName = title.substring(yearMatch.range.last + 1)
+        afterName = title.substring(yearMatch.range.last + 1).trim()
     } else {
-        val firstMatch = listOfNotNull(sxxExxRegex.find(title), exxRegex.find(title), qualityRegex.find(title))
-            .minByOrNull { it.range.first }
+        val firstMatch = listOfNotNull(
+            sxxExxRegex.find(title),
+            exxRegex.find(title),
+            seasonRegex.find(title),
+            qualityRegex.find(title)
+        ).minByOrNull { it.range.first }
+        
         if (firstMatch != null) {
             baseName = title.substring(0, firstMatch.range.first).trim()
-            afterName = title.substring(firstMatch.range.first)
+            afterName = title.substring(firstMatch.range.first).trim()
         } else {
             baseName = title
             afterName = ""
@@ -110,15 +125,43 @@ fun formatVideoTitle(rawTitle: String): String {
     }
     
     baseName = baseName.trim(' ', '-', '(', '[')
+    baseName = baseName.split(" ").filter { it.isNotEmpty() }.joinToString(" ") { 
+        it.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() } 
+    }
     
     var episodeStr = ""
-    val sxxMatch = sxxExxRegex.find(afterName)
-    if (sxxMatch != null) {
-        episodeStr = "S${sxxMatch.groupValues[1].padStart(2, '0')} E${sxxMatch.groupValues[2].padStart(2, '0')}"
-    } else {
-        val exxMatch = exxRegex.find(afterName)
-        if (exxMatch != null) {
-            episodeStr = "S01 E${exxMatch.groupValues[1].padStart(2, '0')}"
+    val sMatch = sxxExxRegex.find(afterName)
+    val eMatch = exxRegex.find(afterName)
+    val seasonMatch = seasonRegex.find(afterName)
+    val isComplete = completeRegex.containsMatchIn(afterName)
+    
+    if (sMatch != null && (eMatch == null || sMatch.range.first <= eMatch.range.first)) {
+        val season = sMatch.groupValues[1].padStart(2, '0')
+        val ep1 = sMatch.groupValues[2].padStart(2, '0')
+        val ep2 = sMatch.groupValues.getOrNull(3)?.takeIf { it.isNotEmpty() } ?: sMatch.groupValues.getOrNull(4)?.takeIf { it.isNotEmpty() }
+        
+        episodeStr = "S$season E$ep1"
+        if (ep2 != null) {
+            episodeStr += "-E${ep2.padStart(2, '0')}"
+        }
+    } else if (eMatch != null && (seasonMatch == null || eMatch.range.first < seasonMatch.range.first)) {
+        val ep1 = eMatch.groupValues[1].padStart(2, '0')
+        val ep2 = eMatch.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: eMatch.groupValues.getOrNull(3)?.takeIf { it.isNotEmpty() }
+        
+        var season = "01"
+        if (seasonMatch != null) {
+            season = seasonMatch.groupValues[1].padStart(2, '0')
+        }
+        
+        episodeStr = "S$season E$ep1"
+        if (ep2 != null) {
+            episodeStr += "-E${ep2.padStart(2, '0')}"
+        }
+    } else if (seasonMatch != null) {
+        val season = seasonMatch.groupValues[1].padStart(2, '0')
+        episodeStr = "S$season"
+        if (isComplete) {
+            episodeStr += " Complete"
         }
     }
     
@@ -134,7 +177,7 @@ fun formatVideoTitle(rawTitle: String): String {
     if (episodeStr.isNotEmpty()) parts.add(episodeStr)
     if (qualityStr.isNotEmpty()) parts.add(qualityStr)
     
-    if (parts.isEmpty()) return title
+    if (parts.isEmpty()) return rawTitle
     return parts.joinToString(" ")
 }
 
@@ -145,6 +188,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     val activity = context as? Activity
     
     var isControllerVisible by remember { mutableStateOf(true) }
+    var resizeModeState by remember { mutableStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     
     var isSwipingState by remember { mutableStateOf(false) }
     var swipeIsVolumeState by remember { mutableStateOf(false) }
@@ -266,6 +310,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 PlayerView(ctx).apply {
+                    findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.let { bottomBar ->
+                        val gd = android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                            intArrayOf(0xCC000000.toInt(), 0x00000000)
+                        )
+                        bottomBar.background = gd
+                    }
                     player = exoPlayer
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -397,6 +448,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         seekFeedbackText = if (isRightSide) "+10s" else "-10s"
                                         seekFeedbackVisible = true
                                         
+                                        (view as? androidx.media3.ui.PlayerView)?.hideController()
+                                        
                                         tapCount = 0
                                         return@setOnTouchListener true
                                     }
@@ -452,8 +505,44 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         }
                     }
                 }
+            },
+            update = { playerView ->
+                playerView.resizeMode = resizeModeState
             }
         )
+        
+        androidx.compose.animation.AnimatedVisibility(
+            visible = isControllerVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colors = listOf(Color(0xAA000000), Color.Transparent)
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    resizeModeState = when (resizeModeState) {
+                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                }) {
+                    Icon(Icons.Filled.Fullscreen, contentDescription = "Aspect Ratio", tint = Color.White)
+                }
+            }
+        }
         
         androidx.compose.animation.AnimatedVisibility(
             visible = isSwipingState,
