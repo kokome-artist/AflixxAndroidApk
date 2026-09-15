@@ -1,0 +1,469 @@
+import os
+
+content = """package com.example
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.core.content.res.ResourcesCompat
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
+import android.widget.TextView
+import android.view.View
+import android.view.ViewGroup.MarginLayoutParams
+import android.content.Context
+import android.media.AudioManager
+import android.view.MotionEvent
+import kotlin.math.abs
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import java.io.File
+import java.util.zip.ZipInputStream
+import androidx.compose.material3.Text
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+
+fun formatVideoTitle(rawTitle: String): String {
+    val title = rawTitle.substringBeforeLast(".").replace(".", " ").replace("_", " ").trim()
+    val yearRegex = Regex(" (20\\d{2}|19\\d{2})(?: |$)")
+    val yearMatch = yearRegex.find(title)
+    
+    if (yearMatch != null) {
+        val year = yearMatch.groupValues[1]
+        val baseName = title.substring(0, yearMatch.range.first).trim()
+        val afterYear = title.substring(yearMatch.range.last)
+        
+        val sxxExxRegex = Regex("S(\\d{1,2})E(\\d{1,2})", RegexOption.IGNORE_CASE)
+        val exxRegex = Regex("E(\\d{1,2})", RegexOption.IGNORE_CASE)
+        val qualityRegex = Regex("(720p|1080p|480p|2160p|4K)", RegexOption.IGNORE_CASE)
+        
+        var episodeStr = ""
+        var qualityStr = ""
+        
+        val sxxMatch = sxxExxRegex.find(afterYear)
+        if (sxxMatch != null) {
+            episodeStr = "S${sxxMatch.groupValues[1].padStart(2, '0')} E${sxxMatch.groupValues[2].padStart(2, '0')}"
+        } else {
+            val exxMatch = exxRegex.find(afterYear)
+            if (exxMatch != null) {
+                episodeStr = "S01 E${exxMatch.groupValues[1].padStart(2, '0')}"
+            }
+        }
+        
+        val qMatch = qualityRegex.find(afterYear)
+        if (qMatch != null) {
+            qualityStr = qMatch.groupValues[1]
+        }
+        
+        var result = "$baseName ($year)"
+        if (episodeStr.isNotEmpty()) {
+            result += " $episodeStr"
+            if (qualityStr.isNotEmpty()) result += " $qualityStr"
+        }
+        return result
+    }
+    return title
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    
+    var isControllerVisible by remember { mutableStateOf(true) }
+    
+    var isSwipingState by remember { mutableStateOf(false) }
+    var swipeIsVolumeState by remember { mutableStateOf(false) }
+    var swipeProgressState by remember { mutableStateOf(0f) }
+    
+    var seekFeedbackText by remember { mutableStateOf("") }
+    var seekFeedbackVisible by remember { mutableStateOf(false) }
+    
+    LaunchedEffect(seekFeedbackVisible) {
+        if (seekFeedbackVisible) {
+            kotlinx.coroutines.delay(800)
+            seekFeedbackVisible = false
+        }
+    }
+
+    val subtitleConfigurations = remember {
+        context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            ?.listFiles()
+            ?.filter { it.extension.lowercase() == "srt" || it.extension.lowercase() == "vtt" }
+            ?.map { file ->
+                val mimeType = if (file.extension.lowercase() == "vtt") MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(file))
+                    .setMimeType(mimeType)
+                    .setLanguage("en")
+                    .setLabel(file.nameWithoutExtension)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            } ?: emptyList()
+    }
+    
+    val exoPlayer = remember {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1000, 50000, 1000, 1000)
+            .build()
+            
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36")
+            .setAllowCrossProtocolRedirects(true)
+            
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
+            
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        
+        val renderersFactory = DefaultRenderersFactory(context).apply {
+            setEnableDecoderFallback(true)
+        }
+
+        ExoPlayer.Builder(context)
+            .setRenderersFactory(renderersFactory)
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setSeekBackIncrementMs(10000)
+            .setSeekForwardIncrementMs(10000)
+            .build()
+    }
+    
+    androidx.compose.runtime.LaunchedEffect(videoUrl) {
+        val mediaItemBuilder = MediaItem.Builder().setUri(videoUrl)
+        if (subtitleConfigurations.isNotEmpty()) {
+            mediaItemBuilder.setSubtitleConfigurations(subtitleConfigurations)
+        }
+        val currentPos = exoPlayer.currentPosition
+        exoPlayer.setMediaItem(mediaItemBuilder.build())
+        if (currentPos > 0) exoPlayer.seekTo(currentPos)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    val playerListener = remember {
+        object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        
+        exoPlayer.addListener(playerListener)
+        
+        var originalCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        activity?.window?.let { window ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                originalCutoutMode = window.attributes.layoutInDisplayCutoutMode
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        onDispose {
+            exoPlayer.removeListener(playerListener)
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            exoPlayer.release()
+            activity?.requestedOrientation = originalOrientation
+            activity?.window?.let { window ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode = originalCutoutMode
+                    }
+                }
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    useController = true
+                    setShowSubtitleButton(true)
+                    setShowNextButton(false)
+                    setShowPreviousButton(false)
+                    setShowFastForwardButton(true)
+                    setShowRewindButton(true)
+                    controllerAutoShow = true
+                    controllerShowTimeoutMs = 3000
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+                        isControllerVisible = visibility == View.VISIBLE
+                        if (visibility == View.GONE) {
+                            findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.GONE
+                        }
+                    })
+
+                    try {
+                        val typeface = ResourcesCompat.getFont(context, R.font.jost_bold)
+                        typeface?.let { font ->
+                            val captionStyle = CaptionStyleCompat(
+                                android.graphics.Color.WHITE,
+                                android.graphics.Color.TRANSPARENT,
+                                android.graphics.Color.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                android.graphics.Color.BLACK,
+                                font
+                            )
+                            subtitleView?.setStyle(captionStyle)
+                            findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
+                            findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font
+                        }
+                    } catch (e: Exception) {}
+
+                    val playPauseButton = findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
+                    val rewButton = findViewById<View>(androidx.media3.ui.R.id.exo_rew)
+                    val fwdButton = findViewById<View>(androidx.media3.ui.R.id.exo_ffwd)
+                    val rewAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_rew_with_amount)
+                    val fwdAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_ffwd_with_amount)
+                    
+                    val subtitleButton = findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)
+                    subtitleButton?.setOnClickListener {
+                        val builder = androidx.media3.ui.TrackSelectionDialogBuilder(context, "Subtitles", exoPlayer, androidx.media3.common.C.TRACK_TYPE_TEXT)
+                        val dialog = builder.build()
+                        dialog.window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                        dialog.show()
+                        dialog.window?.decorView?.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN)
+                        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    }
+                    val settingsButton = findViewById<View>(androidx.media3.ui.R.id.exo_settings)
+                    settingsButton?.setOnClickListener {
+                        val builder = androidx.media3.ui.TrackSelectionDialogBuilder(context, "Audio Tracks", exoPlayer, androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                        val dialog = builder.build()
+                        dialog.window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                        dialog.show()
+                        dialog.window?.decorView?.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN)
+                        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    }
+                    val fullscreenButton = findViewById<View>(androidx.media3.ui.R.id.exo_fullscreen)
+
+                    listOf(playPauseButton, rewButton, fwdButton, rewAmountButton, fwdAmountButton, subtitleButton, settingsButton, fullscreenButton).forEach { btn ->
+                        btn?.scaleX = 1.15f
+                        btn?.scaleY = 1.15f
+                    }
+
+                    val spacingPx = 56
+                    listOf(rewButton, rewAmountButton).forEach { btn ->
+                        (btn?.layoutParams as? MarginLayoutParams)?.apply {
+                            marginEnd = spacingPx
+                        }
+                    }
+                    listOf(fwdButton, fwdAmountButton).forEach { btn ->
+                        (btn?.layoutParams as? MarginLayoutParams)?.apply {
+                            marginStart = spacingPx
+                        }
+                    }
+
+                    var startY = 0f
+                    var startBrightness = -1f
+                    var startVolume = 0
+                    
+                    var lastTapTime = 0L
+                    var tapCount = 0
+                    
+                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    
+                    setOnTouchListener { view, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> {
+                                isSwipingState = false
+                                startY = event.y
+                                startBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
+                                startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                swipeIsVolumeState = event.x > view.width / 2f
+                                
+                                val currentTime = System.currentTimeMillis()
+                                if (currentTime - lastTapTime < 300) {
+                                    tapCount++
+                                    if (tapCount == 2) {
+                                        val isRightSide = event.x > view.width / 2f
+                                        val seekPosition = if (isRightSide) {
+                                            (exoPlayer.currentPosition + 10000).coerceAtMost(exoPlayer.duration)
+                                        } else {
+                                            (exoPlayer.currentPosition - 10000).coerceAtLeast(0)
+                                        }
+                                        exoPlayer.seekTo(seekPosition)
+                                        
+                                        seekFeedbackText = if (isRightSide) "+10s" else "-10s"
+                                        seekFeedbackVisible = true
+                                        
+                                        tapCount = 0
+                                        return@setOnTouchListener true
+                                    }
+                                } else {
+                                    tapCount = 1
+                                }
+                                lastTapTime = currentTime
+                                
+                                false
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                val deltaY = event.y - startY
+                                if (!isSwipingState && abs(deltaY) > 50) {
+                                    isSwipingState = true
+                                    tapCount = 0
+                                    hideController()
+                                }
+                                
+                                if (isSwipingState) {
+                                    val deltaNormalized = -deltaY / view.height
+                                    if (swipeIsVolumeState) {
+                                        val volumeDelta = (deltaNormalized * maxVolume * 2).toInt()
+                                        val newVolume = (startVolume + volumeDelta).coerceIn(0, maxVolume)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
+                                        swipeProgressState = newVolume.toFloat() / maxVolume
+                                    } else {
+                                        var currentBrightness = startBrightness
+                                        if (currentBrightness < 0) {
+                                            currentBrightness = 0.5f
+                                        }
+                                        val newBrightness = (currentBrightness + deltaNormalized * 2).coerceIn(0f, 1f)
+                                        activity?.window?.let { window ->
+                                            val lp = window.attributes
+                                            lp.screenBrightness = newBrightness
+                                            window.attributes = lp
+                                        }
+                                        swipeProgressState = newBrightness
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                if (isSwipingState) {
+                                    isSwipingState = false
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                }
+            }
+        )
+        
+        androidx.compose.animation.AnimatedVisibility(
+            visible = isSwipingState,
+            modifier = Modifier.align(Alignment.Center),
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .background(Color(0x88000000), RoundedCornerShape(16.dp))
+                    .padding(24.dp)
+            ) {
+                val icon = if (swipeIsVolumeState) Icons.Default.VolumeUp else Icons.Default.BrightnessHigh
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+                LinearProgressIndicator(
+                    progress = { swipeProgressState },
+                    color = Color.Red,
+                    trackColor = Color.DarkGray,
+                    modifier = Modifier.width(120.dp).height(8.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("${(swipeProgressState * 100).toInt()}%", color = Color.White)
+            }
+        }
+        
+        androidx.compose.animation.AnimatedVisibility(
+            visible = seekFeedbackVisible,
+            modifier = Modifier.align(Alignment.Center),
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(seekFeedbackText, color = Color.White, fontSize = androidx.compose.ui.unit.sp(24), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+        }
+    }
+}
+"""
+
+with open('app/src/main/java/com/example/VideoPlayerScreen.kt', 'w') as f:
+    f.write(content)

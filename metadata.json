@@ -1,0 +1,6 @@
+{
+  "name": "Aflixx",
+  "description": "Aflixx streaming app with WebView and native video player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

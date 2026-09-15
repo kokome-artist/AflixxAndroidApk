@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<methodCall>
+  <methodName>SearchSubtitles</methodName>
+  <params>
+    <param><value><string>LQq6L-hO5Jtjri4UEQyhiXT2Q40</string></value></param>
+    <param>
+      <value>
+        <array>
+          <data>
+            <value>
+              <struct>
+                <member>
+                  <name>query</name>
+                  <value><string>batman</string></value>
+                </member>
+                <member>
+                  <name>sublanguageid</name>
+                  <value><string>eng</string></value>
+                </member>
+              </struct>
+            </value>
+          </data>
+        </array>
+      </value>
+    </param>
+  </params>
+</methodCall>
