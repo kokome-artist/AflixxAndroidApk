@@ -191,19 +191,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 val playPauseIcon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause
                                 val playPauseTint = if (isPaused) Color.White else Color.Gray
                                 
-                                IconButton(onClick = { 
-                                    try {
-                                        val values = android.content.ContentValues()
-                                        // 1 is CONTROL_PAUSED, 0 is CONTROL_RUN
-                                        values.put("control", if (isPaused) 0 else 1)
-                                        val uri = android.net.Uri.parse("content://downloads/my_downloads/${download.id}")
-                                        context.contentResolver.update(uri, values, null, null)
-                                    } catch (e: Exception) {
-                                        android.widget.Toast.makeText(context, "Error: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                }) {
-                                    Icon(playPauseIcon, contentDescription = "Pause/Resume", tint = playPauseTint)
-                                }
+
                                 IconButton(onClick = { downloadManager.remove(download.id) }) {
                                     Icon(Icons.Default.Close, contentDescription = "Cancel", tint = Color.Gray)
                                 }
