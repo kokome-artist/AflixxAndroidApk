@@ -29,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -288,7 +291,21 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         }
     }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+                if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                    prefs.edit().remove(videoUrl).apply()
+                } else {
+                    prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
+                }
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
@@ -308,6 +325,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         }
 
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+            if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                prefs.edit().remove(videoUrl).apply()
+            } else {
+                prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
+            }
             exoPlayer.removeListener(playerListener)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             exoPlayer.release()
