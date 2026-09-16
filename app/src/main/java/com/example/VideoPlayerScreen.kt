@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -84,10 +82,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.rememberCoroutineScope
@@ -201,7 +197,7 @@ fun formatVideoTitle(rawTitle: String): String {
     return parts.joinToString(" ")
 }
 
-@androidx.compose.material3.ExperimentalMaterial3Api
+@kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     var audioMenuExpanded by remember { mutableStateOf(false) }
@@ -243,7 +239,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1000, 50000, 1000, 1000)
+            .setBufferDurationsMs(15000, 50000, 2500, 5000)
             .build()
             
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -332,7 +328,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                object : PlayerView(ctx) {
+                    override fun setSystemUiVisibility(visibility: Int) {
+                        // Ignore legacy system UI changes to prevent ExoPlayer from showing nav bar
+                    }
+                }.apply {
                     findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.let { bottomBar ->
                         val gd = android.graphics.drawable.GradientDrawable(
                             android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
@@ -361,13 +361,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         } else {
                             findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.VISIBLE
                         }
-                        
+                    })
+                    
+                    // We remove PlayerView's internal system UI visibility changes
+                    // by setting an empty listener for system UI visibility, or resetting it.
+                    setOnSystemUiVisibilityChangeListener {
                         val window = (context as? android.app.Activity)?.window ?: (ctx as? android.app.Activity)?.window
                         if (window != null) {
                             val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                             insetsController.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                         }
-                    })
+                    }
 
                     try {
                         val typeface = ResourcesCompat.getFont(context, R.font.jost_bold)
@@ -629,15 +633,19 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { subtitleMenuExpanded = false },
             containerColor = Color(0xFF1E1E1E),
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(modifier = Modifier.padding(bottom = 32.dp)) {
-                Text(
-                    text = "Subtitles",
-                    color = Color.White,
-                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    Icon(Icons.Filled.Subtitles, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = "Subtitles",
+                        color = Color.White,
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall
+                    )
+                }
+                HorizontalDivider(color = Color(0xFF333333), thickness = 1.dp)
                 LazyColumn {
                     val textGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
                     
@@ -646,7 +654,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             (0 until group.length).none { group.isTrackSelected(it) }
                         }
                         ListItem(
-                            headlineContent = { Text("Turn Off", color = Color.White) },
+                            headlineContent = { Text("Turn Off", color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
                             trailingContent = { if (isTurnedOff) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable {
@@ -655,7 +663,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                                     .build()
                                 subtitleMenuExpanded = false
-                            }
+                            }.padding(horizontal = 8.dp)
                         )
                     }
 
@@ -670,8 +678,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 "Subtitle ${i + 1}"
                             }
                             
+                            val desc = getSubtitleTrackDescription(format)
+                            
                             ListItem(
-                                headlineContent = { Text(name, color = Color.White) },
+                                headlineContent = { Text(name, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
+                                supportingContent = { if (desc.isNotEmpty()) Text(desc, color = Color.LightGray, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
                                 trailingContent = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.clickable {
@@ -679,7 +690,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
                                         .build()
                                     subtitleMenuExpanded = false
-                                }
+                                }.padding(horizontal = 8.dp)
                             )
                         }
                     }
@@ -692,24 +703,28 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { audioMenuExpanded = false },
             containerColor = Color(0xFF1E1E1E),
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(modifier = Modifier.padding(bottom = 32.dp)) {
-                Text(
-                    text = "Audio Tracks",
-                    color = Color.White,
-                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    Icon(Icons.Filled.Audiotrack, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = "Audio Tracks",
+                        color = Color.White,
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall
+                    )
+                }
+                HorizontalDivider(color = Color(0xFF333333), thickness = 1.dp)
                 LazyColumn {
                     val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     if (audioGroups.isEmpty()) {
                         item {
                             ListItem(
-                                headlineContent = { Text("Default Audio", color = Color.White) },
+                                headlineContent = { Text("Default Audio", color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
                                 trailingContent = { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.clickable { audioMenuExpanded = false }
+                                modifier = Modifier.clickable { audioMenuExpanded = false }.padding(horizontal = 8.dp)
                             )
                         }
                     }
@@ -724,8 +739,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 "Audio ${i + 1}"
                             }
                             
+                            val desc = getAudioTrackDescription(format)
+                            
                             ListItem(
-                                headlineContent = { Text(name, color = Color.White) },
+                                headlineContent = { Text(name, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
+                                supportingContent = { if (desc.isNotEmpty()) Text(desc, color = Color.LightGray, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
                                 trailingContent = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.clickable {
@@ -733,7 +751,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
                                         .build()
                                     audioMenuExpanded = false
-                                }
+                                }.padding(horizontal = 8.dp)
                             )
                         }
                     }
