@@ -164,9 +164,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                         settings.domStorageEnabled = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
-                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-                        setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
-                        
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT                        
                         settings.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
