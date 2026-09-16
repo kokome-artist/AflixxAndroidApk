@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
+fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
     val context = LocalContext.current
     var isOffline by remember { mutableStateOf(false) }
     
@@ -148,6 +148,10 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
+                update = { view -> 
+                    view.visibility = if (isVisible) android.view.View.VISIBLE else android.view.View.GONE
+                    if (isVisible) view.onResume() else view.onPause()
+                },
                 factory = { ctx ->
                     WebView(ctx).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)

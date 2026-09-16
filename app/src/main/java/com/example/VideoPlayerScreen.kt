@@ -328,11 +328,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                object : PlayerView(ctx) {
-                    override fun setSystemUiVisibility(visibility: Int) {
-                        // Ignore legacy system UI changes to prevent ExoPlayer from showing nav bar
-                    }
-                }.apply {
+                val view = android.view.LayoutInflater.from(ctx).inflate(R.layout.custom_player_view, null) as com.example.MyPlayerView
+                view.apply {
                     findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.let { bottomBar ->
                         val gd = android.graphics.drawable.GradientDrawable(
                             android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
@@ -515,7 +512,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
             },
             update = { playerView ->
-                playerView.resizeMode = resizeModeState
+                (playerView as androidx.media3.ui.PlayerView).resizeMode = resizeModeState
             }
         )
         

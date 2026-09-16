@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
                             WebViewScreen(
+                                isVisible = currentScreen == Screen.Web,
                                 onPlayVideo = { url ->
                                     videoUrl = url
                                     currentScreen = Screen.Video
