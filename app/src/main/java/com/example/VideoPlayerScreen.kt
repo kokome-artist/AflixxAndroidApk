@@ -2,6 +2,16 @@ package com.example
 
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+
 
 
 import android.app.Activity
@@ -63,7 +73,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.VolumeUp
@@ -192,9 +201,11 @@ fun formatVideoTitle(rawTitle: String): String {
     return parts.joinToString(" ")
 }
 
-@OptIn(UnstableApi::class)
+@androidx.compose.material3.ExperimentalMaterial3Api
 @Composable
 fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
+    var audioMenuExpanded by remember { mutableStateOf(false) }
+    var subtitleMenuExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = context as? Activity
     
@@ -349,6 +360,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.GONE
                         } else {
                             findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.VISIBLE
+                        }
+                        
+                        val window = (context as? android.app.Activity)?.window ?: (ctx as? android.app.Activity)?.window
+                        if (window != null) {
+                            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                            insetsController.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                         }
                     })
 
@@ -520,8 +537,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 
-                var audioMenuExpanded by remember { mutableStateOf(false) }
-                var subtitleMenuExpanded by remember { mutableStateOf(false) }
                 
                 // Add Subtitle Picker
                 val subtitlePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -548,81 +563,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     Icon(Icons.Filled.UploadFile, contentDescription = "Load Subtitle", tint = Color.White)
                 }
 
-                Box {
-                    IconButton(onClick = { subtitleMenuExpanded = true }) {
-                        Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
-                    }
-                    DropdownMenu(expanded = subtitleMenuExpanded, onDismissRequest = { subtitleMenuExpanded = false }) {
-                        val textGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                        if (textGroups.isEmpty()) {
-                            DropdownMenuItem(text = { Text("No Subtitles", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }, onClick = { subtitleMenuExpanded = false })
-                        }
-                        textGroups.forEach { group ->
-                            for (i in 0 until group.length) {
-                                val format = group.mediaTrackGroup.getFormat(i)
-                                val isSelected = group.isTrackSelected(i)
-                                val langCode = format.language
-                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
-                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
-                                } else {
-                                    "Subtitle ${i + 1}"
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(name, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = if(isSelected) Color.Red else Color.Unspecified) },
-                                    onClick = {
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
-                                            .build()
-                                        subtitleMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                        // Option to disable subtitles
-                        DropdownMenuItem(
-                            text = { Text("Turn Off", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
-                            onClick = {
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-                                    .build()
-                                subtitleMenuExpanded = false
-                            }
-                        )
-                    }
+                IconButton(onClick = { subtitleMenuExpanded = true }) {
+                    Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
                 }
 
-                Box {
-                    IconButton(onClick = { audioMenuExpanded = true }) {
-                        Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
-                    }
-                    DropdownMenu(expanded = audioMenuExpanded, onDismissRequest = { audioMenuExpanded = false }) {
-                        val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                        if (audioGroups.isEmpty()) {
-                            DropdownMenuItem(text = { Text("Default Audio", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }, onClick = { audioMenuExpanded = false })
-                        }
-                        audioGroups.forEach { group ->
-                            for (i in 0 until group.length) {
-                                val format = group.mediaTrackGroup.getFormat(i)
-                                val isSelected = group.isTrackSelected(i)
-                                val langCode = format.language
-                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
-                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
-                                } else {
-                                    "Audio ${i + 1}"
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(name, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = if(isSelected) Color.Red else Color.Unspecified) },
-                                    onClick = {
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
-                                            .build()
-                                        audioMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                IconButton(onClick = { audioMenuExpanded = true }) {
+                    Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
                 }
 
                 IconButton(onClick = {
@@ -675,6 +621,123 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(seekFeedbackText, color = Color.White, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+        }
+    }
+
+    if (subtitleMenuExpanded) {
+        ModalBottomSheet(
+            onDismissRequest = { subtitleMenuExpanded = false },
+            containerColor = Color(0xFF1E1E1E),
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        ) {
+            Column(modifier = Modifier.padding(bottom = 32.dp)) {
+                Text(
+                    text = "Subtitles",
+                    color = Color.White,
+                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(16.dp)
+                )
+                LazyColumn {
+                    val textGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                    
+                    item {
+                        val isTurnedOff = textGroups.all { group ->
+                            (0 until group.length).none { group.isTrackSelected(it) }
+                        }
+                        ListItem(
+                            headlineContent = { Text("Turn Off", color = Color.White) },
+                            trailingContent = { if (isTurnedOff) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable {
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+                                    .build()
+                                subtitleMenuExpanded = false
+                            }
+                        )
+                    }
+
+                    textGroups.forEach { group ->
+                        items(group.length) { i ->
+                            val format = group.mediaTrackGroup.getFormat(i)
+                            val isSelected = group.isTrackSelected(i)
+                            val langCode = format.language
+                            val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                                java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
+                            } else {
+                                "Subtitle ${i + 1}"
+                            }
+                            
+                            ListItem(
+                                headlineContent = { Text(name, color = Color.White) },
+                                trailingContent = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable {
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
+                                        .build()
+                                    subtitleMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (audioMenuExpanded) {
+        ModalBottomSheet(
+            onDismissRequest = { audioMenuExpanded = false },
+            containerColor = Color(0xFF1E1E1E),
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        ) {
+            Column(modifier = Modifier.padding(bottom = 32.dp)) {
+                Text(
+                    text = "Audio Tracks",
+                    color = Color.White,
+                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(16.dp)
+                )
+                LazyColumn {
+                    val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    if (audioGroups.isEmpty()) {
+                        item {
+                            ListItem(
+                                headlineContent = { Text("Default Audio", color = Color.White) },
+                                trailingContent = { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable { audioMenuExpanded = false }
+                            )
+                        }
+                    }
+                    audioGroups.forEach { group ->
+                        items(group.length) { i ->
+                            val format = group.mediaTrackGroup.getFormat(i)
+                            val isSelected = group.isTrackSelected(i)
+                            val langCode = format.language
+                            val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                                java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
+                            } else {
+                                "Audio ${i + 1}"
+                            }
+                            
+                            ListItem(
+                                headlineContent = { Text(name, color = Color.White) },
+                                trailingContent = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable {
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
+                                        .build()
+                                    audioMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
