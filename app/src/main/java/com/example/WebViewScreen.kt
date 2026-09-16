@@ -1,6 +1,15 @@
 package com.example
 
 import android.content.Intent
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.filled.Warning
+import com.example.ui.theme.RedPrimary
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebResourceError
@@ -15,31 +24,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.CloudOff
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.ui.theme.RedPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +54,29 @@ import kotlinx.coroutines.withContext
 @Composable
 fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
     val context = LocalContext.current
+    var isOffline by remember { mutableStateOf(false) }
+    
+    DisposableEffect(context) {
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val isInitiallyConnected = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            val nw = connectivityManager.activeNetwork
+            if (nw == null) false else {
+                val actNw = connectivityManager.getNetworkCapabilities(nw)
+                actNw != null && (actNw.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || actNw.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || actNw.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+        } else {
+            connectivityManager.activeNetworkInfo?.isConnected ?: false
+        }
+        isOffline = !isInitiallyConnected
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { isOffline = false }
+            override fun onLost(network: Network) { isOffline = true }
+        }
+        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        connectivityManager.registerNetworkCallback(request, callback)
+        onDispose { connectivityManager.unregisterNetworkCallback(callback) }
+    }
     val coroutineScope = rememberCoroutineScope()
     var hasError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -126,8 +156,13 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         webViewRef = this
-                        settings.javaScriptEnabled = true
+                                                settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                        setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+                        
                         settings.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
@@ -153,7 +188,11 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
                                 error: WebResourceError?
                             ) {
                                 if (request?.isForMainFrame == true) {
-                                    hasError = true
+                                    val errorCode = error?.errorCode ?: 0
+                                    // Don't show offline screen for unsupported schemes (like intent://)
+                                    if (errorCode != android.webkit.WebViewClient.ERROR_UNSUPPORTED_SCHEME) {
+                                        hasError = true
+                                    }
                                 }
                             }
 
@@ -344,14 +383,14 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
                 Icon(Icons.Default.Download, contentDescription = "Downloads")
             }
         }
-    }
+
 
     if (downloadConfirmUrl != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { downloadConfirmUrl = null },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            title = { Text("Confirm Download", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
-            text = { Text("Do you want to download ${downloadConfirmName}?", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+            title = { Text("Confirm Download", style = androidx.compose.material3.MaterialTheme.typography.titleLarge) },
+            text = { Text("Do you want to download ${downloadConfirmName}?", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 Button(onClick = {
                     val url = downloadConfirmUrl!!
@@ -380,4 +419,5 @@ fun WebViewScreen(onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
             textContentColor = Color.LightGray
         )
     }
+}
 }

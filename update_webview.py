@@ -1,90 +1,44 @@
 import re
 
 with open('app/src/main/java/com/example/WebViewScreen.kt', 'r') as f:
-    wvs = f.read()
+    content = f.read()
 
-# Add Toast for direct links
-old_direct_link = """                                } else if (host != null && !host.contains("aflixx.vercel.app")) {
-                                    // Direct link - trigger download resolver directly
-                                    coroutineScope.launch(Dispatchers.IO) {"""
-
-new_direct_link = """                                } else if (host != null && !host.contains("aflixx.vercel.app")) {
-                                    // Direct link - trigger download resolver directly
-                                    android.widget.Toast.makeText(context, "Resolving download...", android.widget.Toast.LENGTH_SHORT).show()
-                                    coroutineScope.launch(Dispatchers.IO) {"""
-
-wvs = wvs.replace(old_direct_link, new_direct_link)
-
-# Update AlertDialog for download
-old_dialog = r"""    if \(downloadConfirmUrl != null\) \{
-        androidx\.compose\.material3\.AlertDialog\(
-            onDismissRequest = \{ downloadConfirmUrl = null \},
-            title = \{ Text\("Confirm Download"\) \},
-            text = \{ Text\("Do you want to download \$\{downloadConfirmName\}\?"\) \},
-            confirmButton = \{
-                Button\(onClick = \{
-                    val url = downloadConfirmUrl!!
-                    val fileName = downloadConfirmName!!
-                    downloadConfirmUrl = null
-                    
-                    val downloadManager = context\.getSystemService\(android\.content\.Context\.DOWNLOAD_SERVICE\) as android\.app\.DownloadManager
-                    val request = android\.app\.DownloadManager\.Request\(android\.net\.Uri\.parse\(url\)\)
-                        \.setTitle\(fileName\)
-                        \.setDescription\("Downloading file to secure app storage..."\)
-                        \.setNotificationVisibility\(android\.app\.DownloadManager\.Request\.VISIBILITY_VISIBLE_NOTIFY_COMPLETED\)
-                        \.setDestinationInExternalFilesDir\(context, android\.os\.Environment\.DIRECTORY_DOWNLOADS, fileName\)
-                    downloadManager\.enqueue\(request\)
-                    android\.widget\.Toast\.makeText\(context, "Download started: \$fileName", android\.widget\.Toast\.LENGTH_SHORT\)\.show\(\)
-                \}, colors = ButtonDefaults\.buttonColors\(containerColor = RedPrimary\)\) \{
-                    Text\("Download", color = Color\.White\)
-                \}
-            \},
-            dismissButton = \{
-                androidx\.compose\.material3\.TextButton\(onClick = \{ downloadConfirmUrl = null \}\) \{
-                    Text\("Cancel", color = Color\.Gray\)
-                \}
-            \},
-            containerColor = Color\(0xFF1E1E1E\),
-            titleContentColor = Color\.White,
-            textContentColor = Color\.LightGray
-        \)"""
-
-new_dialog = """    if (downloadConfirmUrl != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { downloadConfirmUrl = null },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-            title = { Text("Confirm Download", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
-            text = { Text("Do you want to download ${downloadConfirmName}?", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
-            confirmButton = {
-                Button(onClick = {
-                    val url = downloadConfirmUrl!!
-                    val fileName = downloadConfirmName!!
-                    downloadConfirmUrl = null
-                    
-                    val downloadManager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                    val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
-                        .setTitle(fileName)
-                        .setDescription("Downloading file to secure app storage...")
-                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
-                    downloadManager.enqueue(request)
-                    android.widget.Toast.makeText(context, "Download started: $fileName", android.widget.Toast.LENGTH_SHORT).show()
-                }, colors = ButtonDefaults.buttonColors(containerColor = RedPrimary), shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) {
-                    Text("Download", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+# Add offline handling in WebViewClient
+old_client = """                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: ""
+                    if (url.contains(".mp4") || url.contains(".mkv") || url.contains(".m3u8")) {
+                        onPlayVideo(url)
+                        return true
+                    }
+                    return false
                 }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { downloadConfirmUrl = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) {
-                    Text("Cancel", color = Color.Gray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                }
-            },
-            containerColor = Color(0xFF1E1E1E),
-            titleContentColor = Color.White,
-            textContentColor = Color.LightGray
-        )"""
+            }"""
 
-wvs = re.sub(old_dialog, new_dialog, wvs)
+new_client = """                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: ""
+                    if (url.contains(".mp4") || url.contains(".mkv") || url.contains(".m3u8")) {
+                        onPlayVideo(url)
+                        return true
+                    }
+                    return false
+                }
+                
+                override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        view?.loadDataWithBaseURL(null, "<html><body style='background-color:black;color:white;display:flex;justify-content:center;align-items:center;height:100%;font-family:sans-serif;'><h2>You are offline. Please check your connection.</h2></body></html>", "text/html", "utf-8", null)
+                    }
+                }
+            }"""
+if "onReceivedError" not in content:
+    content = content.replace(old_client, new_client)
+
+# Fix Typography for AlertDialog
+content = content.replace("Text(\"Confirm Download\", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)", "Text(\"Confirm Download\", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)")
+content = content.replace("Text(\"Do you want to download ${downloadConfirmName}?\", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)", "Text(\"Do you want to download ${downloadConfirmName}?\", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge)")
+content = content.replace("Text(\"Download\", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)", "Text(\"Download\", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)")
+content = content.replace("Text(\"Cancel\", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)", "Text(\"Cancel\", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)")
 
 with open('app/src/main/java/com/example/WebViewScreen.kt', 'w') as f:
-    f.write(wvs)
+    f.write(content)
 

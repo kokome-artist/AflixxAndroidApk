@@ -95,12 +95,14 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
             activeDownloads = list.sortedBy { it.id }
 
             // Update Local Files, filtering out anything currently downloading
-            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            files = dir?.listFiles()?.filter { file -> 
-                file.extension in listOf("mp4", "mkv", "m3u8", "srt", "vtt") && !activeDownloads.any { it.title == file.name }
-            }?.toList() ?: emptyList()
+            files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                dir?.listFiles()?.filter { file -> 
+                    file.extension in listOf("mp4", "mkv", "m3u8", "srt", "vtt") && !activeDownloads.any { it.title == file.name }
+                }?.toList() ?: emptyList()
+            }
 
-            delay(2500)
+            delay(1000)
         }
     }
 
@@ -192,8 +194,8 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 IconButton(onClick = { 
                                     try {
                                         val values = android.content.ContentValues()
-                                        values.put("allowed_network_types", if (isPaused) 3 else 0) 
-                                        values.put("control", 0) // Always set control to 0 to resume immediately
+                                        // 1 is CONTROL_PAUSED, 0 is CONTROL_RUN
+                                        values.put("control", if (isPaused) 0 else 1)
                                         val uri = android.net.Uri.parse("content://downloads/my_downloads/${download.id}")
                                         context.contentResolver.update(uri, values, null, null)
                                     } catch (e: Exception) {

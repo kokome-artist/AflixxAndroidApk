@@ -1,5 +1,9 @@
 package com.example
 
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+
+
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Build
@@ -26,6 +30,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.TrackSelectionOverride
+
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -56,7 +68,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
@@ -250,9 +261,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         if (subtitleConfigurations.isNotEmpty()) {
             mediaItemBuilder.setSubtitleConfigurations(subtitleConfigurations)
         }
-        val currentPos = exoPlayer.currentPosition
+        val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+        val savedPos = prefs.getLong(videoUrl, 0L)
         exoPlayer.setMediaItem(mediaItemBuilder.build())
-        if (currentPos > 0) exoPlayer.seekTo(currentPos)
+        if (savedPos > 0) exoPlayer.seekTo(savedPos)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
@@ -363,38 +375,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     val rewAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_rew_with_amount)
                     val fwdAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_ffwd_with_amount)
                     
+                    
                     val subtitleButton = findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)
-                    subtitleButton?.setOnClickListener {
-                        val builder = androidx.media3.ui.TrackSelectionDialogBuilder(context, "Subtitles", exoPlayer, androidx.media3.common.C.TRACK_TYPE_TEXT)
-                        val dialog = builder.build()
-                        dialog.window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                        dialog.show()
-                        
-                        dialog.window?.let { window ->
-                            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-                            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).let { controller ->
-                                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            }
-                        }
-                        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                    }
+                    subtitleButton?.visibility = View.GONE
                     val settingsButton = findViewById<View>(androidx.media3.ui.R.id.exo_settings)
-                    settingsButton?.setOnClickListener {
-                        val builder = androidx.media3.ui.TrackSelectionDialogBuilder(context, "Audio Tracks", exoPlayer, androidx.media3.common.C.TRACK_TYPE_AUDIO)
-                        val dialog = builder.build()
-                        dialog.window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                        dialog.show()
-                        
-                        dialog.window?.let { window ->
-                            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-                            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).let { controller ->
-                                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            }
-                        }
-                        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                    }
+                    settingsButton?.visibility = View.GONE
+
+                    
                     val fullscreenButton = findViewById<View>(androidx.media3.ui.R.id.exo_fullscreen)
 
                     listOf(playPauseButton, rewButton, fwdButton, rewAmountButton, fwdAmountButton, subtitleButton, settingsButton, fullscreenButton).forEach { btn ->
@@ -532,6 +519,112 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                
+                var audioMenuExpanded by remember { mutableStateOf(false) }
+                var subtitleMenuExpanded by remember { mutableStateOf(false) }
+                
+                // Add Subtitle Picker
+                val subtitlePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                    if (uri != null) {
+                        try {
+                            // Copy to local app storage to use as file
+                            val inputStream = context.contentResolver.openInputStream(uri)
+                            val extension = context.contentResolver.getType(uri)?.let { 
+                                android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) 
+                            } ?: "srt"
+                            val file = java.io.File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "custom_subtitle_${System.currentTimeMillis()}.$extension")
+                            val outputStream = java.io.FileOutputStream(file)
+                            inputStream?.copyTo(outputStream)
+                            inputStream?.close()
+                            outputStream.close()
+                            android.widget.Toast.makeText(context, "Subtitle loaded. Please restart video.", android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(context, "Error loading subtitle: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                
+                IconButton(onClick = { subtitlePickerLauncher.launch("*/*") }) {
+                    Icon(Icons.Filled.UploadFile, contentDescription = "Load Subtitle", tint = Color.White)
+                }
+
+                Box {
+                    IconButton(onClick = { subtitleMenuExpanded = true }) {
+                        Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = subtitleMenuExpanded, onDismissRequest = { subtitleMenuExpanded = false }) {
+                        val textGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                        if (textGroups.isEmpty()) {
+                            DropdownMenuItem(text = { Text("No Subtitles", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }, onClick = { subtitleMenuExpanded = false })
+                        }
+                        textGroups.forEach { group ->
+                            for (i in 0 until group.length) {
+                                val format = group.mediaTrackGroup.getFormat(i)
+                                val isSelected = group.isTrackSelected(i)
+                                val langCode = format.language
+                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
+                                } else {
+                                    "Subtitle ${i + 1}"
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(name, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = if(isSelected) Color.Red else Color.Unspecified) },
+                                    onClick = {
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
+                                            .build()
+                                        subtitleMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                        // Option to disable subtitles
+                        DropdownMenuItem(
+                            text = { Text("Turn Off", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
+                            onClick = {
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+                                    .build()
+                                subtitleMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(onClick = { audioMenuExpanded = true }) {
+                        Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = audioMenuExpanded, onDismissRequest = { audioMenuExpanded = false }) {
+                        val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                        if (audioGroups.isEmpty()) {
+                            DropdownMenuItem(text = { Text("Default Audio", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }, onClick = { audioMenuExpanded = false })
+                        }
+                        audioGroups.forEach { group ->
+                            for (i in 0 until group.length) {
+                                val format = group.mediaTrackGroup.getFormat(i)
+                                val isSelected = group.isTrackSelected(i)
+                                val langCode = format.language
+                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
+                                } else {
+                                    "Audio ${i + 1}"
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(name, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = if(isSelected) Color.Red else Color.Unspecified) },
+                                    onClick = {
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
+                                            .build()
+                                        audioMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 IconButton(onClick = {
                     resizeModeState = when (resizeModeState) {
                         androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
