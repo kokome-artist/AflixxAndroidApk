@@ -81,12 +81,13 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     var hasError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
     var downloadConfirmUrl by remember { mutableStateOf<String?>(null) }
     
     var downloadConfirmName by remember { mutableStateOf<String?>(null) }
     var downloadConfirmSize by remember { mutableStateOf<Long?>(null) }
 
-    BackHandler(enabled = webViewRef?.canGoBack() == true) {
+    BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }
 
@@ -156,6 +157,8 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                 factory = { ctx ->
                     WebView(ctx).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
                         layoutParams = android.view.ViewGroup.LayoutParams(
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -192,6 +195,12 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
+                                canGoBack = view?.canGoBack() == true
+                            }
+                            
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                canGoBack = view?.canGoBack() == true
                             }
 
                             override fun onReceivedError(
