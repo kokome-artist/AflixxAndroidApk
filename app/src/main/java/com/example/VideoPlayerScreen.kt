@@ -395,16 +395,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
 
                     try {
-                        val typeface = ResourcesCompat.getFont(context, R.font.jost_bold)
-                        typeface?.let { font ->
-                            val captionStyle = CaptionStyleCompat(
-                                android.graphics.Color.WHITE,
-                                android.graphics.Color.TRANSPARENT,
-                                android.graphics.Color.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                                android.graphics.Color.BLACK,
-                                font
-                            )
+                        val typeface = ResourcesCompat.getFont(context, R.font.jost_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
+                        val font = android.graphics.Typeface.create(typeface, android.graphics.Typeface.BOLD)
+                        val captionStyle = CaptionStyleCompat(
+                            android.graphics.Color.WHITE,
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            android.graphics.Color.BLACK,
+                            font
+                        )
+                        if (true) {
                             subtitleView?.setStyle(captionStyle)
                             findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
                             findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font

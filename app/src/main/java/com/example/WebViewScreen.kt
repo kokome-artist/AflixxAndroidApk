@@ -84,6 +84,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     var downloadConfirmUrl by remember { mutableStateOf<String?>(null) }
     
     var downloadConfirmName by remember { mutableStateOf<String?>(null) }
+    var downloadConfirmSize by remember { mutableStateOf<Long?>(null) }
 
     BackHandler(enabled = webViewRef?.canGoBack() == true) {
         webViewRef?.goBack()
@@ -91,12 +92,12 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
 
     if (hasError) {
         Box(
-            modifier = Modifier.fillMaxSize().background(Color(0xFF121212)),
+            modifier = Modifier.fillMaxSize().background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(32.dp).background(Color(0xFF1E1E1E), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(32.dp)
+                modifier = Modifier.padding(32.dp).background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(32.dp)
             ) {
                 Icon(
                     androidx.compose.material.icons.Icons.Default.Warning,
@@ -161,6 +162,14 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                         )
                         webViewRef = this
                                                 settings.javaScriptEnabled = true
+                        addJavascriptInterface(object : Any() {
+                            @android.webkit.JavascriptInterface
+                            fun openDownloads() {
+                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                    onOpenDownloads()
+                                }
+                            }
+                        }, "AndroidApp")
                         settings.domStorageEnabled = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
@@ -205,6 +214,12 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             ): Boolean {
                                 val url = request?.url?.toString() ?: return false
                                 
+                                // Intercept Downloads navigation from site
+                                if (url.endsWith("/downloads") || url.startsWith("app://downloads")) {
+                                    onOpenDownloads()
+                                    return true
+                                }
+                                
                                 // 1. Download Links (HTTP/HTTPS) -> Internal Downloader
                                 if ((url.startsWith("http://") || url.startsWith("https://")) && (url.contains("/dl/") || url.endsWith(".srt") || url.endsWith(".zip") || url.endsWith(".vtt"))) {
                                     android.widget.Toast.makeText(context, "Resolving download...", android.widget.Toast.LENGTH_SHORT).show()
@@ -247,6 +262,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                                             withContext(Dispatchers.Main) {
                                                 downloadConfirmUrl = url
                                                 downloadConfirmName = finalFileName
+                                                downloadConfirmSize = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: 0L
                                             }
                                         } catch (e: Exception) {
                                             withContext(Dispatchers.Main) {
@@ -350,6 +366,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                                             withContext(Dispatchers.Main) {
                                                 downloadConfirmUrl = url
                                                 downloadConfirmName = finalFileName
+                                                downloadConfirmSize = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: 0L
                                             }
                                         } catch (e: Exception) {
                                             withContext(Dispatchers.Main) {
@@ -375,25 +392,22 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                 )
             }
             
-            FloatingActionButton(
-                onClick = onOpenDownloads,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(32.dp),
-                containerColor = RedPrimary,
-                contentColor = Color.White
-            ) {
-                Icon(Icons.Default.Download, contentDescription = "Downloads")
-            }
+
         }
 
 
     if (downloadConfirmUrl != null) {
+        val sizeText = downloadConfirmSize?.let {
+            if (it > 0) {
+                val mb = it / (1024.0 * 1024.0)
+                String.format(" (%.2f MB)", mb)
+            } else ""
+        } ?: ""
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { downloadConfirmUrl = null },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            title = { Text("Confirm Download", style = androidx.compose.material3.MaterialTheme.typography.titleLarge) },
-            text = { Text("Do you want to download ${downloadConfirmName}?", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge) },
+            title = { Text("Confirm Download", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+            text = { Text("Do you want to download ${downloadConfirmName}?$sizeText", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
             confirmButton = {
                 Button(onClick = {
                     val url = downloadConfirmUrl!!
@@ -417,7 +431,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     Text("Cancel", color = Color.Gray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF1E1E1E),
+            containerColor = Color.Black,
             titleContentColor = Color.White,
             textContentColor = Color.LightGray
         )
