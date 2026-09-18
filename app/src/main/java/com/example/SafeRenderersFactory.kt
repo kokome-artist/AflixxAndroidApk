@@ -5,11 +5,13 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -57,6 +59,25 @@ class SafeRenderersFactory(
             eventListener,
             50
         ) {
+            override fun supportsFormat(
+                mediaCodecSelector: MediaCodecSelector,
+                format: Format
+            ): Int {
+                val support = super.supportsFormat(mediaCodecSelector, format)
+                val formatSupport = RendererCapabilities.getFormatSupport(support)
+                return if (formatSupport == C.FORMAT_EXCEEDS_CAPABILITIES &&
+                    (format.sampleMimeType == MimeTypes.VIDEO_H265 || format.sampleMimeType == MimeTypes.VIDEO_H264)
+                ) {
+                    RendererCapabilities.create(
+                        C.FORMAT_HANDLED,
+                        RendererCapabilities.ADAPTIVE_SEAMLESS,
+                        RendererCapabilities.TUNNELING_NOT_SUPPORTED
+                    )
+                } else {
+                    support
+                }
+            }
+
             override fun getMediaFormat(
                 format: Format,
                 codecMimeType: String,
@@ -73,14 +94,26 @@ class SafeRenderersFactory(
                     deviceNeedsNoPostProcessWorkaround,
                     tunnelingAudioSessionId
                 )
-                if (codecMimeType == MimeTypes.VIDEO_H265 || codecMimeType == MimeTypes.VIDEO_H264) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        try {
-                            mediaFormat.removeKey("color-standard")
-                            mediaFormat.removeKey("color-transfer")
-                            mediaFormat.removeKey("color-range")
-                        } catch (e: Exception) {}
-                    }
+
+                // Set non-realtime priority (1) and strip real-time priority & excessive operating rate
+                // to prevent Codec2 CCodecResources query for system resources (error code 6 / err 0xe/14)
+                try {
+                    mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 1)
+                } catch (e: Exception) {}
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        mediaFormat.removeKey("priority")
+                    } catch (e: Exception) {}
+                    try {
+                        mediaFormat.removeKey("operating-rate")
+                    } catch (e: Exception) {}
+                    try {
+                        mediaFormat.removeKey("color-standard")
+                        mediaFormat.removeKey("color-transfer")
+                        mediaFormat.removeKey("color-range")
+                        mediaFormat.removeKey("hdr-static-info")
+                    } catch (e: Exception) {}
                 }
                 return mediaFormat
             }

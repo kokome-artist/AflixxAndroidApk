@@ -278,10 +278,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
             if (mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264) {
-                // Goldfish emulator decoder crashes on HEVC Main 10 (10-bit) with Error 0xe; filter it out if other decoders exist
-                val nonGoldfish = decoders.filterNot { it.name.contains("goldfish", ignoreCase = true) }
-                val candidates = if (nonGoldfish.isNotEmpty()) nonGoldfish else decoders
-                candidates.sortedWith(
+                decoders.sortedWith(
                     compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
                         // Prioritize decoders that explicitly support Main 10 (10-bit)
                         val hasMain10 = decoder.getProfileLevels()?.any {
@@ -293,7 +290,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }.thenByDescending { decoder ->
                         if (decoder.hardwareAccelerated) 1 else 0
                     }.thenByDescending { decoder ->
-                        if (decoder.name.contains("android.hevc", ignoreCase = true) || decoder.name.contains("google.hevc", ignoreCase = true)) 1 else 0
+                        if (decoder.name.contains("hevc", ignoreCase = true)) 1 else 0
                     }
                 )
             } else {
@@ -360,6 +357,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         exoPlayer.playWhenReady = true
     }
 
+    var codecRetryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val playerListener = remember {
         object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -375,12 +373,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 val isCodecError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
-                if (isCodecError) {
-                    android.widget.Toast.makeText(context, "Recovering stream...", android.widget.Toast.LENGTH_SHORT).show()
+                if (isCodecError && codecRetryCount < 1) {
+                    codecRetryCount++
+                    android.widget.Toast.makeText(context, "Switching video decoder...", android.widget.Toast.LENGTH_SHORT).show()
                     exoPlayer.prepare()
                     exoPlayer.play()
                 } else {
-                    android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }

@@ -17,21 +17,10 @@ class SafeMediaCodecAdapter(
     private val delegate: MediaCodecAdapter
 ) : MediaCodecAdapter {
 
-    override fun dequeueInputBufferIndex(): Int {
-        return try {
-            delegate.dequeueInputBufferIndex()
-        } catch (e: IllegalStateException) {
-            MediaCodec.INFO_TRY_AGAIN_LATER
-        }
-    }
+    override fun dequeueInputBufferIndex(): Int = delegate.dequeueInputBufferIndex()
 
-    override fun dequeueOutputBufferIndex(bufferInfo: MediaCodec.BufferInfo): Int {
-        return try {
-            delegate.dequeueOutputBufferIndex(bufferInfo)
-        } catch (e: IllegalStateException) {
-            MediaCodec.INFO_TRY_AGAIN_LATER
-        }
-    }
+    override fun dequeueOutputBufferIndex(bufferInfo: MediaCodec.BufferInfo): Int =
+        delegate.dequeueOutputBufferIndex(bufferInfo)
 
     override fun getOutputFormat(): MediaFormat = delegate.outputFormat
 
@@ -46,11 +35,7 @@ class SafeMediaCodecAdapter(
         presentationTimeUs: Long,
         flags: Int
     ) {
-        try {
-            delegate.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
-        } catch (e: IllegalStateException) {
-            // Safe guard against native codec state transitions
-        }
+        delegate.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
     }
 
     override fun queueSecureInputBuffer(
@@ -60,11 +45,7 @@ class SafeMediaCodecAdapter(
         presentationTimeUs: Long,
         flags: Int
     ) {
-        try {
-            delegate.queueSecureInputBuffer(index, offset, cryptoInfo, presentationTimeUs, flags)
-        } catch (e: IllegalStateException) {
-            // Safe guard
-        }
+        delegate.queueSecureInputBuffer(index, offset, cryptoInfo, presentationTimeUs, flags)
     }
 
     override fun releaseOutputBuffer(index: Int, render: Boolean) {
