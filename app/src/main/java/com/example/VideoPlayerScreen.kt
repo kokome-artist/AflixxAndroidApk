@@ -60,6 +60,12 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.C
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import android.widget.TextView
 import android.view.View
 import android.view.ViewGroup.MarginLayoutParams
@@ -75,6 +81,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Search
@@ -242,32 +250,105 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 50000, 2500, 5000)
+            .setBufferDurationsMs(15000, 60000, 1000, 2000)
+            .setBackBuffer(60000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
             
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(25000)
             
-        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val cacheDataSourceFactory = MediaCacheManager.createCacheDataSourceFactory(context, httpDataSourceFactory)
             
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        
-        val renderersFactory = DefaultRenderersFactory(context).apply {
-            setEnableDecoderFallback(true)
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, cacheDataSourceFactory)
+            
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+
+        val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
+            val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
+            if (mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264) {
+                // Goldfish emulator decoder crashes on HEVC Main 10 (10-bit) with Error 0xe; filter it out if other decoders exist
+                val nonGoldfish = decoders.filterNot { it.name.contains("goldfish", ignoreCase = true) }
+                val candidates = if (nonGoldfish.isNotEmpty()) nonGoldfish else decoders
+                candidates.sortedWith(
+                    compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
+                        // Prioritize decoders that explicitly support Main 10 (10-bit)
+                        val hasMain10 = decoder.getProfileLevels()?.any {
+                            it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                            it.profile == 4096 || // HEVCProfileMain10HDR10
+                            it.profile == 8192    // HEVCProfileMain10HDR10Plus
+                        } == true
+                        if (hasMain10) 1 else 0
+                    }.thenByDescending { decoder ->
+                        if (decoder.hardwareAccelerated) 1 else 0
+                    }.thenByDescending { decoder ->
+                        if (decoder.name.contains("android.hevc", ignoreCase = true) || decoder.name.contains("google.hevc", ignoreCase = true)) 1 else 0
+                    }
+                )
+            } else {
+                decoders
+            }
+        }
+
+        val renderersFactory = SafeRenderersFactory(context, mediaCodecSelector)
+
+        val trackSelector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
+            )
         }
 
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
+            .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setSeekBackIncrementMs(10000)
             .setSeekForwardIncrementMs(10000)
-            .build()
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            .build().apply {
+                setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+            }
     }
     
     androidx.compose.runtime.LaunchedEffect(videoUrl) {
-        val mediaItemBuilder = MediaItem.Builder().setUri(videoUrl)
+        val uri = android.net.Uri.parse(videoUrl)
+        val mediaItemBuilder = MediaItem.Builder().setUri(uri)
+        
+        val path = uri.path?.lowercase() ?: ""
+        when {
+            path.endsWith(".m3u8") || videoUrl.contains(".m3u8") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
+            path.endsWith(".mpd") || videoUrl.contains(".mpd") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+            }
+            path.endsWith(".mkv") || videoUrl.contains(".mkv") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MATROSKA)
+            }
+            path.endsWith(".webm") || videoUrl.contains(".webm") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_WEBM)
+            }
+            path.endsWith(".mp4") || videoUrl.contains(".mp4") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+            }
+        }
+
         if (subtitleConfigurations.isNotEmpty()) {
             mediaItemBuilder.setSubtitleConfigurations(subtitleConfigurations)
         }
@@ -286,6 +367,20 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                android.util.Log.e("VideoPlayerScreen", "Player error [${error.errorCodeName}]: ${error.message}", error)
+                val isCodecError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                if (isCodecError) {
+                    android.widget.Toast.makeText(context, "Recovering stream...", android.widget.Toast.LENGTH_SHORT).show()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                } else {
+                    android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -559,7 +654,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onNavigateBack) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 
@@ -720,7 +815,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     .background(Color(0x88000000), RoundedCornerShape(16.dp))
                     .padding(24.dp)
             ) {
-                val icon = if (swipeIsVolumeState) Icons.Default.VolumeUp else Icons.Default.BrightnessHigh
+                val icon = if (swipeIsVolumeState) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
                 Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
                 Spacer(modifier = Modifier.height(16.dp))
                 LinearProgressIndicator(

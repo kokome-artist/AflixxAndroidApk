@@ -421,15 +421,10 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                 Button(onClick = {
                     val url = downloadConfirmUrl!!
                     val fileName = downloadConfirmName!!
+                    val fileSize = downloadConfirmSize ?: 0L
                     downloadConfirmUrl = null
                     
-                    val downloadManager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                    val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
-                        .setTitle(fileName)
-                        .setDescription("Downloading file to secure app storage...")
-                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
-                    downloadManager.enqueue(request)
+                    AppDownloadManager.enqueueDownload(context, url, fileName, fileSize)
                     android.widget.Toast.makeText(context, "Download started: $fileName", android.widget.Toast.LENGTH_SHORT).show()
                 }, colors = ButtonDefaults.buttonColors(containerColor = RedPrimary), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
                     Text("Download", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)

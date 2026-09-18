@@ -28,6 +28,7 @@ enum class Screen { Web, Video, Downloads }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppDownloadManager.init(applicationContext)
         enableEdgeToEdge()
         
         var initialVideoUrl: String? = null

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Downloading
@@ -33,7 +33,8 @@ data class ActiveDownload(
     val bytesTotal: Long,
     val status: Int,
     val speedBytesPerSec: Long = 0L,
-    val etaSeconds: Long = 0L
+    val etaSeconds: Long = 0L,
+    val isAppDownload: Boolean = true
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,69 +42,90 @@ data class ActiveDownload(
 fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var files by remember { mutableStateOf(listOf<File>()) }
-    var activeDownloads by remember { mutableStateOf(listOf<ActiveDownload>()) }
     val downloadManager = remember { context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager }
-    
-    // Track active file names so they don't show in the 'Completed' list while still writing
-    val activeFileNames = activeDownloads.map { it.title }
+    val appDownloads by AppDownloadManager.downloads.collectAsState()
+    var systemDownloads by remember { mutableStateOf(listOf<ActiveDownload>()) }
     val lastDownloadStats = remember { mutableMapOf<Long, Pair<Long, Long>>() }
 
     LaunchedEffect(Unit) {
+        AppDownloadManager.init(context)
         while (isActive) {
-            // Query Active Downloads First
+            // Query System Downloads (backwards compatibility)
             val currentTime = System.currentTimeMillis()
-            val cursor = downloadManager.query(
-                android.app.DownloadManager.Query().setFilterByStatus(
-                    android.app.DownloadManager.STATUS_RUNNING or
-                    android.app.DownloadManager.STATUS_PENDING or
-                    android.app.DownloadManager.STATUS_PAUSED or
-                    android.app.DownloadManager.STATUS_FAILED
-                )
-            )
-            
             val list = mutableListOf<ActiveDownload>()
-            if (cursor != null) {
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID))
-                    val title = cursor.getString(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)) ?: "Download"
-                    val bytesDownloaded = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                    val bytesTotal = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
-                    
-                    var speedBytesPerSec = 0L
-                    var etaSeconds = 0L
-                    val lastStat = lastDownloadStats[id]
-                    if (lastStat != null && status == android.app.DownloadManager.STATUS_RUNNING) {
-                        val timeDiff = currentTime - lastStat.first
-                        if (timeDiff > 0) {
-                            val bytesDiff = bytesDownloaded - lastStat.second
-                            if (bytesDiff >= 0) {
-                                speedBytesPerSec = (bytesDiff * 1000) / timeDiff
-                                if (speedBytesPerSec > 0 && bytesTotal > 0) {
-                                    etaSeconds = (bytesTotal - bytesDownloaded) / speedBytesPerSec
+            try {
+                val cursor = downloadManager.query(
+                    android.app.DownloadManager.Query().setFilterByStatus(
+                        android.app.DownloadManager.STATUS_RUNNING or
+                        android.app.DownloadManager.STATUS_PENDING or
+                        android.app.DownloadManager.STATUS_PAUSED or
+                        android.app.DownloadManager.STATUS_FAILED
+                    )
+                )
+                if (cursor != null) {
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID))
+                        val title = cursor.getString(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)) ?: "Download"
+                        val bytesDownloaded = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val bytesTotal = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                        
+                        var speedBytesPerSec = 0L
+                        var etaSeconds = 0L
+                        val lastStat = lastDownloadStats[id]
+                        if (lastStat != null && status == android.app.DownloadManager.STATUS_RUNNING) {
+                            val timeDiff = currentTime - lastStat.first
+                            if (timeDiff > 0) {
+                                val bytesDiff = bytesDownloaded - lastStat.second
+                                if (bytesDiff >= 0) {
+                                    speedBytesPerSec = (bytesDiff * 1000) / timeDiff
+                                    if (speedBytesPerSec > 0 && bytesTotal > 0) {
+                                        etaSeconds = (bytesTotal - bytesDownloaded) / speedBytesPerSec
+                                    }
                                 }
                             }
                         }
+                        lastDownloadStats[id] = Pair(currentTime, bytesDownloaded)
+                        val progress = if (bytesTotal > 0) bytesDownloaded.toFloat() / bytesTotal else 0f
+                        list.add(ActiveDownload(id, title, progress, bytesDownloaded, bytesTotal, status, speedBytesPerSec, etaSeconds, isAppDownload = false))
                     }
-                    lastDownloadStats[id] = Pair(currentTime, bytesDownloaded)
-                    
-                    val progress = if (bytesTotal > 0) bytesDownloaded.toFloat() / bytesTotal else 0f
-                    list.add(ActiveDownload(id, title, progress, bytesDownloaded, bytesTotal, status, speedBytesPerSec, etaSeconds))
+                    cursor.close()
                 }
-                cursor.close()
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            activeDownloads = list.sortedBy { it.id }
+            systemDownloads = list
 
-            // Update Local Files, filtering out anything currently downloading
+            // Update Local Files, filtering out active and partial download files
+            val activeTitles = (appDownloads.map { it.title } + list.map { it.title }).toSet()
             files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 dir?.listFiles()?.filter { file -> 
-                    file.extension in listOf("mp4", "mkv", "m3u8", "srt", "vtt") && !activeDownloads.any { it.title == file.name }
+                    !file.name.endsWith(".download") &&
+                    file.extension in listOf("mp4", "mkv", "m3u8", "srt", "vtt") && 
+                    !activeTitles.contains(file.name)
                 }?.toList() ?: emptyList()
             }
 
             delay(1000)
         }
+    }
+
+    val mergedDownloads = remember(appDownloads, systemDownloads) {
+        val mappedAppDownloads = appDownloads.map {
+            ActiveDownload(
+                id = it.id,
+                title = it.title,
+                progress = it.progress,
+                bytesDownloaded = it.bytesDownloaded,
+                bytesTotal = it.bytesTotal,
+                status = it.status,
+                speedBytesPerSec = it.speedBytesPerSec,
+                etaSeconds = it.etaSeconds,
+                isAppDownload = true
+            )
+        }
+        (mappedAppDownloads + systemDownloads).sortedByDescending { it.id }
     }
 
     Scaffold(
@@ -112,7 +134,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 title = { Text("Downloads", color = Color.White, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
@@ -120,18 +142,34 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
         },
         containerColor = Color.Black
     ) { padding ->
-        if (files.isEmpty() && activeDownloads.isEmpty()) {
+        if (files.isEmpty() && mergedDownloads.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text("No downloaded videos yet.", color = Color.Gray, fontWeight = FontWeight.Bold)
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 // Active Downloads Section
-                if (activeDownloads.isNotEmpty()) {
+                if (mergedDownloads.isNotEmpty()) {
                     item {
                         Text("Downloading...", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
-                    items(activeDownloads) { download ->
+                    items(mergedDownloads, key = { "${it.isAppDownload}_${it.id}" }) { download ->
+                        val isPaused = if (download.isAppDownload) {
+                            download.status == AppDownloadManager.STATUS_PAUSED
+                        } else {
+                            download.status == android.app.DownloadManager.STATUS_PAUSED || download.status == 193
+                        }
+                        val isFailed = if (download.isAppDownload) {
+                            download.status == AppDownloadManager.STATUS_FAILED
+                        } else {
+                            download.status == android.app.DownloadManager.STATUS_FAILED
+                        }
+                        val isPending = if (download.isAppDownload) {
+                            download.status == AppDownloadManager.STATUS_PENDING
+                        } else {
+                            download.status == android.app.DownloadManager.STATUS_PENDING
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -146,16 +184,17 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 LinearProgressIndicator(
                                     progress = { download.progress },
                                     modifier = Modifier.fillMaxWidth().height(4.dp),
-                                    color = Color.Red,
+                                    color = if (isPaused) Color.Gray else Color.Red,
                                     trackColor = Color.DarkGray
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 val downloadedMb = download.bytesDownloaded / (1024 * 1024)
                                 val totalMb = if (download.bytesTotal > 0) "${download.bytesTotal / (1024 * 1024)} MB" else "Unknown"
                                 
-                                val statusText = when (download.status) {
-                                    android.app.DownloadManager.STATUS_FAILED -> "Failed - Tap X to remove"
-                                    android.app.DownloadManager.STATUS_PAUSED -> "Paused"
+                                val statusText = when {
+                                    isFailed -> "Failed - Tap X to remove"
+                                    isPaused -> "Paused • $downloadedMb MB / $totalMb"
+                                    isPending -> "Connecting..."
                                     else -> {
                                         val speedStr = if (download.speedBytesPerSec >= 1024 * 1024) {
                                             String.format(java.util.Locale.US, "%.1f MB/s", download.speedBytesPerSec / (1024f * 1024f))
@@ -182,32 +221,45 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                val statusColor = if (download.status == android.app.DownloadManager.STATUS_FAILED) Color.Red else Color.Gray
+                                val statusColor = if (isFailed) Color.Red else Color.Gray
                                 Text(statusText, color = statusColor, style = MaterialTheme.typography.bodySmall)
                             }
                             Row {
-                                val isPaused = download.status == android.app.DownloadManager.STATUS_PAUSED || download.status == 193
-                                val playPauseIcon = if (isPaused) androidx.compose.material.icons.Icons.Default.PlayArrow else androidx.compose.material.icons.Icons.Default.Pause
+                                val playPauseIcon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause
                                 val playPauseTint = if (isPaused) Color.White else Color.Gray
                                 
                                 IconButton(onClick = { 
-                                    val contentValues = android.content.ContentValues()
-                                    if (isPaused) {
-                                        contentValues.put("control", 0) // Resume
+                                    if (download.isAppDownload) {
+                                        if (isPaused) {
+                                            AppDownloadManager.resumeDownload(context, download.id)
+                                        } else {
+                                            AppDownloadManager.pauseDownload(context, download.id)
+                                        }
                                     } else {
-                                        contentValues.put("control", 1) // Pause
-                                    }
-                                    try {
-                                        val uri = android.net.Uri.parse("content://downloads/my_downloads/${download.id}")
-                                        context.contentResolver.update(uri, contentValues, null, null)
-                                    } catch (e: Exception) {
-                                        android.widget.Toast.makeText(context, "Pause/Resume not supported", android.widget.Toast.LENGTH_SHORT).show()
+                                        val contentValues = android.content.ContentValues()
+                                        if (isPaused) {
+                                            contentValues.put("control", 0) // Resume
+                                        } else {
+                                            contentValues.put("control", 1) // Pause
+                                        }
+                                        try {
+                                            val uri = android.net.Uri.parse("content://downloads/my_downloads/${download.id}")
+                                            context.contentResolver.update(uri, contentValues, null, null)
+                                        } catch (e: Exception) {
+                                            android.widget.Toast.makeText(context, "Pause/Resume not supported for system downloads", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }) {
                                     Icon(playPauseIcon, contentDescription = if (isPaused) "Resume" else "Pause", tint = playPauseTint)
                                 }
                                 
-                                IconButton(onClick = { downloadManager.remove(download.id) }) {
+                                IconButton(onClick = { 
+                                    if (download.isAppDownload) {
+                                        AppDownloadManager.cancelDownload(context, download.id)
+                                    } else {
+                                        downloadManager.remove(download.id)
+                                    }
+                                }) {
                                     Icon(Icons.Default.Close, contentDescription = "Cancel", tint = Color.Gray)
                                 }
                             }
@@ -221,7 +273,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                     item {
                         Text("Completed", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
-                    items(files) { file ->
+                    items(files, key = { it.absolutePath }) { file ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
