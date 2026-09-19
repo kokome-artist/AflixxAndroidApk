@@ -401,6 +401,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     val currentPos = Math.max(0L, exoPlayer.currentPosition)
                     val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
                     prefs.edit().putLong(videoUrl, currentPos).apply()
+                    try {
+                        exoPlayer.pause()
+                        exoPlayer.stop()
+                    } catch (e: Exception) {
+                        // ignore
+                    }
 
                     if (!forceSoftwareDecoder) {
                         android.widget.Toast.makeText(context, "Switching to software decoder...", android.widget.Toast.LENGTH_SHORT).show()
@@ -421,6 +427,22 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    // Lifecycle effect for player instance (stops and releases player whenever decoder switches or screen is dismissed)
+    DisposableEffect(exoPlayer) {
+        exoPlayer.addListener(playerListener)
+        onDispose {
+            val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+            if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                prefs.edit().remove(videoUrl).apply()
+            } else {
+                prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
+            }
+            exoPlayer.removeListener(playerListener)
+            exoPlayer.stop()
+            exoPlayer.release()
         }
     }
 
@@ -455,8 +477,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
-        exoPlayer.addListener(playerListener)
-        
         var originalCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
         activity?.window?.let { window ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -476,15 +496,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
-            if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                prefs.edit().remove(videoUrl).apply()
-            } else {
-                prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
-            }
-            exoPlayer.removeListener(playerListener)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            exoPlayer.release()
             activity?.requestedOrientation = originalOrientation
             activity?.window?.let { window ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -721,7 +733,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
             },
             update = { playerView ->
-                (playerView as androidx.media3.ui.PlayerView).resizeMode = resizeModeState
+                val myView = playerView as? androidx.media3.ui.PlayerView
+                if (myView?.player != exoPlayer) {
+                    myView?.player = exoPlayer
+                }
+                myView?.resizeMode = resizeModeState
             }
         )
         
@@ -896,6 +912,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             val pos = Math.max(0L, exoPlayer.currentPosition)
                             val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
                             prefs.edit().putLong(videoUrl, pos).apply()
+                            try {
+                                exoPlayer.pause()
+                                exoPlayer.stop()
+                            } catch (e: Exception) {
+                                // ignore
+                            }
                             forceSoftwareDecoder = !forceSoftwareDecoder
                             android.widget.Toast.makeText(
                                 context,

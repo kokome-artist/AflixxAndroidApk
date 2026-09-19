@@ -105,5 +105,12 @@ class SafeMediaCodecAdapter(
 
     override fun needsReconfiguration(): Boolean = delegate.needsReconfiguration()
 
-    override fun getMetrics(): PersistableBundle = delegate.metrics
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
+    override fun getMetrics(): PersistableBundle {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            delegate.metrics
+        } else {
+            PersistableBundle()
+        }
+    }
 }
