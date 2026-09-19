@@ -49,19 +49,11 @@ class SafeMediaCodecAdapter(
     }
 
     override fun releaseOutputBuffer(index: Int, render: Boolean) {
-        try {
-            delegate.releaseOutputBuffer(index, render)
-        } catch (e: IllegalStateException) {
-            // Safe guard
-        }
+        delegate.releaseOutputBuffer(index, render)
     }
 
     override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) {
-        try {
-            delegate.releaseOutputBuffer(index, renderTimeStampNs)
-        } catch (e: IllegalStateException) {
-            // Safe guard
-        }
+        delegate.releaseOutputBuffer(index, renderTimeStampNs)
     }
 
     override fun flush() {

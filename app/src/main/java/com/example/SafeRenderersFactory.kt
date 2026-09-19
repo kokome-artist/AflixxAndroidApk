@@ -66,7 +66,10 @@ class SafeRenderersFactory(
                 val support = super.supportsFormat(mediaCodecSelector, format)
                 val formatSupport = RendererCapabilities.getFormatSupport(support)
                 return if (formatSupport == C.FORMAT_EXCEEDS_CAPABILITIES &&
-                    (format.sampleMimeType == MimeTypes.VIDEO_H265 || format.sampleMimeType == MimeTypes.VIDEO_H264)
+                    (format.sampleMimeType == MimeTypes.VIDEO_H265 ||
+                     format.sampleMimeType == MimeTypes.VIDEO_H264 ||
+                     format.sampleMimeType == MimeTypes.VIDEO_VP9 ||
+                     format.sampleMimeType == MimeTypes.VIDEO_AV1)
                 ) {
                     RendererCapabilities.create(
                         C.FORMAT_HANDLED,
@@ -95,16 +98,12 @@ class SafeRenderersFactory(
                     tunnelingAudioSessionId
                 )
 
-                // Set non-realtime priority (1) and strip real-time priority & excessive operating rate
-                // to prevent Codec2 CCodecResources query for system resources (error code 6 / err 0xe/14)
+                // Set non-realtime priority (1) to prevent Codec2 CCodecResources query failure (error code 6 / err 0xe/14)
                 try {
                     mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 1)
                 } catch (e: Exception) {}
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    try {
-                        mediaFormat.removeKey("priority")
-                    } catch (e: Exception) {}
                     try {
                         mediaFormat.removeKey("operating-rate")
                     } catch (e: Exception) {}

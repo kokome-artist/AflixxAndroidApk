@@ -9,8 +9,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.runtime.mutableFloatStateOf
 
 
 
@@ -221,7 +223,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     
     var isSwipingState by remember { mutableStateOf(false) }
     var swipeIsVolumeState by remember { mutableStateOf(false) }
-    var swipeProgressState by remember { mutableStateOf(0f) }
+    var swipeProgressState by remember { mutableFloatStateOf(0f) }
+    var playerBrightness by remember { mutableFloatStateOf(0.5f) }
     
     var seekFeedbackText by remember { mutableStateOf("") }
     var seekFeedbackVisible by remember { mutableStateOf(false) }
@@ -248,7 +251,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             } ?: emptyList()
     }
     
-    val exoPlayer = remember {
+    var forceSoftwareDecoder by remember { mutableStateOf(false) }
+    
+    val exoPlayer = remember(forceSoftwareDecoder) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15000, 60000, 1000, 2000)
             .setBackBuffer(60000, true)
@@ -277,20 +282,38 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
-            if (mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264) {
+            if (forceSoftwareDecoder) {
+                decoders.sortedWith(
+                    compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
+                        if (decoder.name.contains("c2.android", ignoreCase = true) ||
+                            decoder.name.contains("google", ignoreCase = true) ||
+                            decoder.softwareOnly) 1 else 0
+                    }.thenByDescending { decoder ->
+                        val hasMain10 = decoder.getProfileLevels()?.any {
+                            it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                            it.profile == 4096 ||
+                            it.profile == 8192
+                        } == true
+                        if (hasMain10) 1 else 0
+                    }
+                )
+            } else if (mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264 || mimeType == MimeTypes.VIDEO_VP9) {
                 decoders.sortedWith(
                     compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
                         // Prioritize decoders that explicitly support Main 10 (10-bit)
                         val hasMain10 = decoder.getProfileLevels()?.any {
                             it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
-                            it.profile == 4096 || // HEVCProfileMain10HDR10
-                            it.profile == 8192    // HEVCProfileMain10HDR10Plus
+                            it.profile == 4096 ||
+                            it.profile == 8192
                         } == true
                         if (hasMain10) 1 else 0
                     }.thenByDescending { decoder ->
+                        // Deprioritize goldfish decoder as it crashes on 10-bit HEVC
+                        if (decoder.name.contains("goldfish", ignoreCase = true)) 0 else 1
+                    }.thenByDescending { decoder ->
                         if (decoder.hardwareAccelerated) 1 else 0
                     }.thenByDescending { decoder ->
-                        if (decoder.name.contains("hevc", ignoreCase = true)) 1 else 0
+                        if (decoder.name.contains("hevc", ignoreCase = true) || decoder.name.contains("android", ignoreCase = true)) 1 else 0
                     }
                 )
             } else {
@@ -323,7 +346,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
     }
     
-    androidx.compose.runtime.LaunchedEffect(videoUrl) {
+    androidx.compose.runtime.LaunchedEffect(videoUrl, forceSoftwareDecoder) {
         val uri = android.net.Uri.parse(videoUrl)
         val mediaItemBuilder = MediaItem.Builder().setUri(uri)
         
@@ -358,7 +381,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     }
 
     var codecRetryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val playerListener = remember {
+    val playerListener = remember(forceSoftwareDecoder) {
         object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
@@ -373,11 +396,27 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 val isCodecError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
-                if (isCodecError && codecRetryCount < 1) {
-                    codecRetryCount++
-                    android.widget.Toast.makeText(context, "Switching video decoder...", android.widget.Toast.LENGTH_SHORT).show()
-                    exoPlayer.prepare()
-                    exoPlayer.play()
+                
+                if (isCodecError) {
+                    val currentPos = Math.max(0L, exoPlayer.currentPosition)
+                    val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+                    prefs.edit().putLong(videoUrl, currentPos).apply()
+
+                    if (!forceSoftwareDecoder) {
+                        android.widget.Toast.makeText(context, "Switching to software decoder...", android.widget.Toast.LENGTH_SHORT).show()
+                        forceSoftwareDecoder = true
+                    } else if (codecRetryCount < 2) {
+                        codecRetryCount++
+                        android.widget.Toast.makeText(context, "Retrying in compatibility mode...", android.widget.Toast.LENGTH_SHORT).show()
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                            .setMaxVideoSize(1920, 1080)
+                            .build()
+                        exoPlayer.prepare()
+                        if (currentPos > 0) exoPlayer.seekTo(currentPos)
+                        exoPlayer.play()
+                    } else {
+                        android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -387,6 +426,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        val originalBrightness = activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
@@ -396,6 +437,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
                 }
                 exoPlayer.pause()
+                activity?.window?.let { window ->
+                    val lp = window.attributes
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = lp
+                }
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                activity?.window?.let { window ->
+                    val lp = window.attributes
+                    lp.screenBrightness = playerBrightness
+                    window.attributes = lp
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -416,6 +468,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
             insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            
+            val lp = window.attributes
+            lp.screenBrightness = playerBrightness
+            window.attributes = lp
         }
 
         onDispose {
@@ -438,6 +494,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
                 val insetsController = WindowCompat.getInsetsController(window, window.decorView)
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
+                // Strictly reset screen brightness back to normal so it doesn't affect the rest of the app
+                val lp = window.attributes
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
             }
         }
     }
@@ -538,27 +598,40 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         }
                     }
 
-                    var startY = 0f
-                    var startBrightness = -1f
-                    var startVolume = 0
+                    var touchStartX = 0f
+                    var touchStartY = 0f
+                    var gestureAnchorY = 0f
+                    var baseBrightness = 0.5f
+                    var baseVolume = 0f
+                    var lastAppliedVolume = -1
+                    var isGestureActive = false
+                    var gestureDirectionLocked = false
+                    val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
                     
                     var lastTapTime = 0L
                     var tapCount = 0
                     
                     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     
                     setOnTouchListener { view, event ->
                         when (event.action) {
                             MotionEvent.ACTION_DOWN -> {
+                                isGestureActive = false
+                                gestureDirectionLocked = false
                                 isSwipingState = false
-                                startY = event.y
-                                startBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
-                                startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                touchStartX = event.x
+                                touchStartY = event.y
+                                gestureAnchorY = event.y
+                                
+                                val winBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
+                                baseBrightness = if (winBrightness in 0.01f..1.0f) winBrightness else playerBrightness
+                                baseVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                                lastAppliedVolume = Math.round(baseVolume)
                                 swipeIsVolumeState = event.x > view.width / 2f
                                 
                                 val currentTime = System.currentTimeMillis()
-                                if (currentTime - lastTapTime < 300) {
+                                if (currentTime - lastTapTime < 280) {
                                     tapCount++
                                     if (tapCount == 2) {
                                         val isRightSide = event.x > view.width / 2f
@@ -585,32 +658,48 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 false
                             }
                             MotionEvent.ACTION_MOVE -> {
-                                val deltaY = event.y - startY
-                                if (!isSwipingState && abs(deltaY) > 50) {
-                                    isSwipingState = true
-                                    tapCount = 0
-                                    hideController()
+                                val dx = event.x - touchStartX
+                                val dy = event.y - touchStartY
+                                val absDx = Math.abs(dx)
+                                val absDy = Math.abs(dy)
+                                
+                                if (!isGestureActive && !gestureDirectionLocked) {
+                                    if (absDy > touchSlop && absDy > absDx * 1.2f) {
+                                        isGestureActive = true
+                                        gestureDirectionLocked = true
+                                        isSwipingState = true
+                                        tapCount = 0
+                                        swipeIsVolumeState = touchStartX > view.width / 2f
+                                        gestureAnchorY = event.y // Anchor exactly here to eliminate jump
+                                        hideController()
+                                    } else if (absDx > touchSlop) {
+                                        gestureDirectionLocked = true
+                                    }
                                 }
                                 
-                                if (isSwipingState) {
-                                    val deltaNormalized = -deltaY / view.height
+                                if (isGestureActive) {
+                                    val deltaY = -(event.y - gestureAnchorY)
+                                    val screenHeight = view.height.coerceAtLeast(1)
+                                    // 80% screen height = full 0% to 100% gesture sweep
+                                    val deltaFraction = deltaY / (screenHeight * 0.8f)
+                                    
                                     if (swipeIsVolumeState) {
-                                        val volumeDelta = (deltaNormalized * maxVolume * 2).toInt()
-                                        val newVolume = (startVolume + volumeDelta).coerceIn(0, maxVolume)
-                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
-                                        swipeProgressState = newVolume.toFloat() / maxVolume
-                                    } else {
-                                        var currentBrightness = startBrightness
-                                        if (currentBrightness < 0) {
-                                            currentBrightness = 0.5f
+                                        val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
+                                        val targetVolInt = Math.round(targetVolFloat)
+                                        if (targetVolInt != lastAppliedVolume) {
+                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolInt, 0)
+                                            lastAppliedVolume = targetVolInt
                                         }
-                                        val newBrightness = (currentBrightness + deltaNormalized * 2).coerceIn(0f, 1f)
+                                        swipeProgressState = targetVolFloat / maxVolume.toFloat()
+                                    } else {
+                                        val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
+                                        playerBrightness = targetBrightness
                                         activity?.window?.let { window ->
                                             val lp = window.attributes
-                                            lp.screenBrightness = newBrightness
+                                            lp.screenBrightness = targetBrightness
                                             window.attributes = lp
                                         }
-                                        swipeProgressState = newBrightness
+                                        swipeProgressState = targetBrightness
                                     }
                                     true
                                 } else {
@@ -618,7 +707,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 }
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                if (isSwipingState) {
+                                if (isGestureActive) {
+                                    isGestureActive = false
                                     isSwipingState = false
                                     true
                                 } else {
@@ -790,6 +880,39 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
                 }
 
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .background(
+                            if (forceSoftwareDecoder) Color.White else Color.Black.copy(alpha = 0.6f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (forceSoftwareDecoder) Color.White else Color.White.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                        .clickable {
+                            val pos = Math.max(0L, exoPlayer.currentPosition)
+                            val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
+                            prefs.edit().putLong(videoUrl, pos).apply()
+                            forceSoftwareDecoder = !forceSoftwareDecoder
+                            android.widget.Toast.makeText(
+                                context,
+                                if (!forceSoftwareDecoder) "Decoder: Hardware (HW)" else "Decoder: Software (SW)",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (forceSoftwareDecoder) "SW" else "HW",
+                        color = if (forceSoftwareDecoder) Color.Black else Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    )
+                }
+
                 IconButton(onClick = {
                     resizeModeState = when (resizeModeState) {
                         androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -805,26 +928,33 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         androidx.compose.animation.AnimatedVisibility(
             visible = isSwipingState,
             modifier = Modifier.align(Alignment.Center),
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
+            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(150)),
+            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .background(Color(0x88000000), RoundedCornerShape(16.dp))
-                    .padding(24.dp)
+                    .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 28.dp, vertical = 20.dp)
             ) {
                 val icon = if (swipeIsVolumeState) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
-                Spacer(modifier = Modifier.height(16.dp))
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 LinearProgressIndicator(
-                    progress = { swipeProgressState },
-                    color = Color.Red,
-                    trackColor = Color.DarkGray,
-                    modifier = Modifier.width(120.dp).height(8.dp)
+                    progress = { swipeProgressState.coerceIn(0f, 1f) },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier.width(130.dp).height(6.dp),
+                    drawStopIndicator = {}
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("${(swipeProgressState * 100).toInt()}%", color = Color.White)
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "${(swipeProgressState.coerceIn(0f, 1f) * 100).toInt()}%",
+                    color = Color.White,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             }
         }
         
