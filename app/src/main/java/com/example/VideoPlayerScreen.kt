@@ -218,13 +218,31 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     
+    val globalPrefs = remember { context.getSharedPreferences("PlayerGlobalPreferences", Context.MODE_PRIVATE) }
+    val initialBrightness = remember { globalPrefs.getFloat("global_player_brightness", 0.5f).coerceIn(0.01f, 1.0f) }
+    
     var isControllerVisible by remember { mutableStateOf(true) }
     var resizeModeState by remember { mutableStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     
     var isSwipingState by remember { mutableStateOf(false) }
     var swipeIsVolumeState by remember { mutableStateOf(false) }
     var swipeProgressState by remember { mutableFloatStateOf(0f) }
-    var playerBrightness by remember { mutableFloatStateOf(0.5f) }
+    var playerBrightness by remember { mutableFloatStateOf(initialBrightness) }
+    
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+
+    // Restore global volume on launch
+    LaunchedEffect(Unit) {
+        val savedVol = globalPrefs.getInt("global_player_volume", -1)
+        if (savedVol in 0..maxVolume) {
+            try {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVol, 0)
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
     
     var seekFeedbackText by remember { mutableStateOf("") }
     var seekFeedbackVisible by remember { mutableStateOf(false) }
@@ -324,13 +342,21 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         val renderersFactory = SafeRenderersFactory(context, mediaCodecSelector)
 
         val trackSelector = DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setExceedRendererCapabilitiesIfNecessary(true)
-                    .setExceedVideoConstraintsIfNecessary(true)
-                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
-                    .setAllowVideoNonSeamlessAdaptiveness(true)
-            )
+            val paramsBuilder = buildUponParameters()
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+            
+            val savedLang = globalPrefs.getString("global_player_subtitle_lang", null)
+            if (savedLang == "off") {
+                paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+            } else if (!savedLang.isNullOrEmpty()) {
+                paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setPreferredTextLanguage(savedLang)
+            }
+            setParameters(paramsBuilder)
         }
 
         ExoPlayer.Builder(context)
@@ -383,6 +409,50 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     var codecRetryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val playerListener = remember(forceSoftwareDecoder) {
         object : androidx.media3.common.Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val savedLang = globalPrefs.getString("global_player_subtitle_lang", null)
+                if (savedLang == "off") {
+                    if (!exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .build()
+                    }
+                } else if (!savedLang.isNullOrEmpty()) {
+                    val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                    val hasSelected = textGroups.any { group ->
+                        (0 until group.length).any { group.isTrackSelected(it) }
+                    }
+                    if (!hasSelected && textGroups.isNotEmpty()) {
+                        var matchedGroup: androidx.media3.common.Tracks.Group? = null
+                        var matchedIndex = -1
+                        for (group in textGroups) {
+                            for (i in 0 until group.length) {
+                                val format = group.mediaTrackGroup.getFormat(i)
+                                val lang = format.language ?: ""
+                                val label = format.label ?: ""
+                                if (lang.equals(savedLang, ignoreCase = true) ||
+                                    label.equals(savedLang, ignoreCase = true) ||
+                                    (savedLang.length >= 2 && lang.startsWith(savedLang.take(2), ignoreCase = true)) ||
+                                    (savedLang.length >= 2 && label.contains(savedLang, ignoreCase = true))) {
+                                    matchedGroup = group
+                                    matchedIndex = i
+                                    break
+                                }
+                            }
+                            if (matchedGroup != null) break
+                        }
+                        if (matchedGroup != null && matchedIndex >= 0) {
+                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(TrackSelectionOverride(matchedGroup.mediaTrackGroup, listOf(matchedIndex)))
+                                .build()
+                        }
+                    }
+                }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -498,6 +568,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity?.requestedOrientation = originalOrientation
+            
+            // Persist brightness and volume settings globally
+            globalPrefs.edit()
+                .putFloat("global_player_brightness", playerBrightness)
+                .putInt("global_player_volume", audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+                .apply()
+                
             activity?.window?.let { window ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     window.attributes = window.attributes.apply {
@@ -727,12 +804,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 if (isGestureActive) {
                                     isGestureActive = false
                                     isSwipingState = false
-                                    if (!swipeIsVolumeState && lastAppliedBrightness != playerBrightness) {
-                                        activity?.window?.let { window ->
-                                            val lp = window.attributes
-                                            lp.screenBrightness = playerBrightness
-                                            window.attributes = lp
+                                    if (swipeIsVolumeState) {
+                                        globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
+                                    } else {
+                                        if (lastAppliedBrightness != playerBrightness) {
+                                            activity?.window?.let { window ->
+                                                val lp = window.attributes
+                                                lp.screenBrightness = playerBrightness
+                                                window.attributes = lp
+                                            }
                                         }
+                                        globalPrefs.edit().putFloat("global_player_brightness", playerBrightness).apply()
                                     }
                                     true
                                 } else {
@@ -818,7 +900,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             text = { Text("Turn Off", color = Color.White) },
                             trailingIcon = { if (isTurnedOff) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
                             onClick = {
+                                globalPrefs.edit().putString("global_player_subtitle_lang", "off").apply()
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                                     .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                                     .build()
@@ -847,7 +931,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     },
                                     trailingIcon = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
                                     onClick = {
+                                        val chosenLang = format.language?.takeIf { it != "und" && it.isNotEmpty() } ?: format.label ?: "en"
+                                        globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
                                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                            .setPreferredTextLanguage(chosenLang)
                                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
                                             .build()
                                         subtitleMenuExpanded = false
