@@ -616,6 +616,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     var baseBrightness = 0.5f
                     var baseVolume = 0f
                     var lastAppliedVolume = -1
+                    var lastAppliedBrightness = -1f
                     var isGestureActive = false
                     var gestureDirectionLocked = false
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
@@ -638,6 +639,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 
                                 val winBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
                                 baseBrightness = if (winBrightness in 0.01f..1.0f) winBrightness else playerBrightness
+                                lastAppliedBrightness = baseBrightness
                                 baseVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                                 lastAppliedVolume = Math.round(baseVolume)
                                 swipeIsVolumeState = event.x > view.width / 2f
@@ -705,11 +707,14 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         swipeProgressState = targetVolFloat / maxVolume.toFloat()
                                     } else {
                                         val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
-                                        playerBrightness = targetBrightness
-                                        activity?.window?.let { window ->
-                                            val lp = window.attributes
-                                            lp.screenBrightness = targetBrightness
-                                            window.attributes = lp
+                                        if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
+                                            lastAppliedBrightness = targetBrightness
+                                            playerBrightness = targetBrightness
+                                            activity?.window?.let { window ->
+                                                val lp = window.attributes
+                                                lp.screenBrightness = targetBrightness
+                                                window.attributes = lp
+                                            }
                                         }
                                         swipeProgressState = targetBrightness
                                     }
@@ -722,6 +727,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 if (isGestureActive) {
                                     isGestureActive = false
                                     isSwipingState = false
+                                    if (!swipeIsVolumeState && lastAppliedBrightness != playerBrightness) {
+                                        activity?.window?.let { window ->
+                                            val lp = window.attributes
+                                            lp.screenBrightness = playerBrightness
+                                            window.attributes = lp
+                                        }
+                                    }
                                     true
                                 } else {
                                     false
@@ -762,7 +774,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                
                 
                 // Add Subtitle Picker
                 val subtitlePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -896,45 +907,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .background(
-                            if (forceSoftwareDecoder) Color.White else Color.Black.copy(alpha = 0.6f),
-                            RoundedCornerShape(6.dp)
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (forceSoftwareDecoder) Color.White else Color.White.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                        .clickable {
-                            val pos = Math.max(0L, exoPlayer.currentPosition)
-                            val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
-                            prefs.edit().putLong(videoUrl, pos).apply()
-                            try {
-                                exoPlayer.pause()
-                                exoPlayer.stop()
-                            } catch (e: Exception) {
-                                // ignore
-                            }
-                            forceSoftwareDecoder = !forceSoftwareDecoder
-                            android.widget.Toast.makeText(
-                                context,
-                                if (!forceSoftwareDecoder) "Decoder: Hardware (HW)" else "Decoder: Software (SW)",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (forceSoftwareDecoder) "SW" else "HW",
-                        color = if (forceSoftwareDecoder) Color.Black else Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    )
-                }
-
                 IconButton(onClick = {
                     resizeModeState = when (resizeModeState) {
                         androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -947,38 +919,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
         }
         
-        androidx.compose.animation.AnimatedVisibility(
+        GestureIndicatorOverlay(
             visible = isSwipingState,
-            modifier = Modifier.align(Alignment.Center),
-            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(150)),
-            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 28.dp, vertical = 20.dp)
-            ) {
-                val icon = if (swipeIsVolumeState) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
-                Spacer(modifier = Modifier.height(14.dp))
-                LinearProgressIndicator(
-                    progress = { swipeProgressState.coerceIn(0f, 1f) },
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                    modifier = Modifier.width(130.dp).height(6.dp),
-                    drawStopIndicator = {}
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "${(swipeProgressState.coerceIn(0f, 1f) * 100).toInt()}%",
-                    color = Color.White,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-            }
-        }
+            isVolume = swipeIsVolumeState,
+            progress = swipeProgressState,
+            modifier = Modifier.align(Alignment.Center)
+        )
         
         androidx.compose.animation.AnimatedVisibility(
             visible = seekFeedbackVisible,
@@ -995,5 +941,45 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
         }
     }
+}
 
+@Composable
+private fun GestureIndicatorOverlay(
+    visible: Boolean,
+    isVolume: Boolean,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(150)),
+        exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 28.dp, vertical = 20.dp)
+        ) {
+            val icon = if (isVolume) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.25f),
+                modifier = Modifier.width(130.dp).height(6.dp),
+                drawStopIndicator = {}
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                color = Color.White,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        }
+    }
 }
