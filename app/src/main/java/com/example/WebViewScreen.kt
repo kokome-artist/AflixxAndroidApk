@@ -87,8 +87,20 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     var downloadConfirmName by remember { mutableStateOf<String?>(null) }
     var downloadConfirmSize by remember { mutableStateOf<Long?>(null) }
 
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
+
+    BackHandler(enabled = isVisible) {
+        if (canGoBack && webViewRef?.canGoBack() == true) {
+            webViewRef?.goBack()
+        } else {
+            val currentTime = System.currentTimeMillis()
+            if (currentTime - lastBackPressTime < 2000) {
+                (context as? android.app.Activity)?.finish()
+            } else {
+                lastBackPressTime = currentTime
+                android.widget.Toast.makeText(context, "Press back again to exit", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     if (hasError) {

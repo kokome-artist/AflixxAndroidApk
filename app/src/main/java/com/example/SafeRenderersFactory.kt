@@ -28,7 +28,7 @@ class SafeRenderersFactory(
         setEnableDecoderFallback(true)
         forceDisableMediaCodecAsynchronousQueueing()
         setMediaCodecSelector(customCodecSelector)
-        setExtensionRendererMode(EXTENSION_RENDERER_MODE_PREFER)
+        setExtensionRendererMode(EXTENSION_RENDERER_MODE_OFF)
     }
 
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
@@ -65,12 +65,15 @@ class SafeRenderersFactory(
             ): Int {
                 val support = super.supportsFormat(mediaCodecSelector, format)
                 val formatSupport = RendererCapabilities.getFormatSupport(support)
-                return if (formatSupport == C.FORMAT_EXCEEDS_CAPABILITIES &&
-                    (format.sampleMimeType == MimeTypes.VIDEO_H265 ||
-                     format.sampleMimeType == MimeTypes.VIDEO_H264 ||
-                     format.sampleMimeType == MimeTypes.VIDEO_VP9 ||
-                     format.sampleMimeType == MimeTypes.VIDEO_AV1)
-                ) {
+                val isSupportedMime = format.sampleMimeType == MimeTypes.VIDEO_H265 ||
+                        format.sampleMimeType == MimeTypes.VIDEO_H264 ||
+                        format.sampleMimeType == MimeTypes.VIDEO_VP9 ||
+                        format.sampleMimeType == MimeTypes.VIDEO_VP8 ||
+                        format.sampleMimeType == MimeTypes.VIDEO_AV1 ||
+                        format.sampleMimeType == MimeTypes.VIDEO_MP4V ||
+                        format.sampleMimeType == MimeTypes.VIDEO_H263
+
+                return if ((formatSupport == C.FORMAT_EXCEEDS_CAPABILITIES || formatSupport == C.FORMAT_UNSUPPORTED_SUBTYPE) && isSupportedMime) {
                     RendererCapabilities.create(
                         C.FORMAT_HANDLED,
                         RendererCapabilities.ADAPTIVE_SEAMLESS,
@@ -98,7 +101,7 @@ class SafeRenderersFactory(
                     tunnelingAudioSessionId
                 )
 
-                // Set non-realtime priority (1) to prevent Codec2 CCodecResources query failure (error code 6 / err 0xe/14)
+                // Set non-realtime priority (1) to prevent Codec2 CCodecResources query failure
                 try {
                     mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 1)
                 } catch (e: Exception) {}
@@ -118,41 +121,5 @@ class SafeRenderersFactory(
             }
         }
         out.add(safeRenderer)
-
-        if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
-            val extensionCount = out.size
-            try {
-                val clazz = Class.forName("androidx.media3.decoder.vp9.LibvpxVideoRenderer")
-                val constructor = clazz.getConstructor(
-                    Long::class.javaPrimitiveType,
-                    Handler::class.java,
-                    VideoRendererEventListener::class.java,
-                    Int::class.javaPrimitiveType
-                )
-                val extRenderer = constructor.newInstance(
-                    allowedVideoJoiningTimeMs,
-                    eventHandler,
-                    eventListener,
-                    50
-                ) as Renderer
-                out.add(if (extensionRendererMode == EXTENSION_RENDERER_MODE_PREFER) extensionCount - 1 else out.size, extRenderer)
-            } catch (e: Exception) {}
-            try {
-                val clazz = Class.forName("androidx.media3.decoder.av1.Libgav1VideoRenderer")
-                val constructor = clazz.getConstructor(
-                    Long::class.javaPrimitiveType,
-                    Handler::class.java,
-                    VideoRendererEventListener::class.java,
-                    Int::class.javaPrimitiveType
-                )
-                val extRenderer = constructor.newInstance(
-                    allowedVideoJoiningTimeMs,
-                    eventHandler,
-                    eventListener,
-                    50
-                ) as Renderer
-                out.add(if (extensionRendererMode == EXTENSION_RENDERER_MODE_PREFER) extensionCount - 1 else out.size, extRenderer)
-            } catch (e: Exception) {}
-        }
     }
 }

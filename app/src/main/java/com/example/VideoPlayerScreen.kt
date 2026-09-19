@@ -269,9 +269,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             } ?: emptyList()
     }
     
-    var forceSoftwareDecoder by remember { mutableStateOf(false) }
-    
-    val exoPlayer = remember(forceSoftwareDecoder) {
+    val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15000, 60000, 1000, 2000)
             .setBackBuffer(60000, true)
@@ -300,43 +298,33 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
-            if (forceSoftwareDecoder) {
-                decoders.sortedWith(
-                    compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
-                        if (decoder.name.contains("c2.android", ignoreCase = true) ||
-                            decoder.name.contains("google", ignoreCase = true) ||
-                            decoder.softwareOnly) 1 else 0
-                    }.thenByDescending { decoder ->
-                        val hasMain10 = decoder.getProfileLevels()?.any {
-                            it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
-                            it.profile == 4096 ||
-                            it.profile == 8192
-                        } == true
-                        if (hasMain10) 1 else 0
-                    }
-                )
-            } else if (mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264 || mimeType == MimeTypes.VIDEO_VP9) {
-                decoders.sortedWith(
-                    compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
-                        // Prioritize decoders that explicitly support Main 10 (10-bit)
-                        val hasMain10 = decoder.getProfileLevels()?.any {
-                            it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
-                            it.profile == 4096 ||
-                            it.profile == 8192
-                        } == true
-                        if (hasMain10) 1 else 0
-                    }.thenByDescending { decoder ->
-                        // Deprioritize goldfish decoder as it crashes on 10-bit HEVC
-                        if (decoder.name.contains("goldfish", ignoreCase = true)) 0 else 1
-                    }.thenByDescending { decoder ->
-                        if (decoder.hardwareAccelerated) 1 else 0
-                    }.thenByDescending { decoder ->
-                        if (decoder.name.contains("hevc", ignoreCase = true) || decoder.name.contains("android", ignoreCase = true)) 1 else 0
-                    }
-                )
-            } else {
-                decoders
-            }
+            
+            // Prioritize hardware-accelerated decoders exclusively with full HEVC / H.264 / VP9 / AV1 support
+            decoders.sortedWith(
+                compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
+                    if (decoder.hardwareAccelerated && !decoder.softwareOnly) 3
+                    else if (!decoder.softwareOnly && !decoder.name.startsWith("c2.android.", ignoreCase = true) && !decoder.name.startsWith("OMX.google.", ignoreCase = true)) 2
+                    else if (decoder.hardwareAccelerated) 1
+                    else 0
+                }.thenByDescending { decoder ->
+                    // Prioritize Main10 / 10-bit HDR for HEVC (H.265) & VP9
+                    val hasMain10 = decoder.getProfileLevels()?.any {
+                        it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                        it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+                        it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus ||
+                        it.profile == 4096 ||
+                        it.profile == 8192
+                    } == true
+                    if (hasMain10) 1 else 0
+                }.thenByDescending { decoder ->
+                    if (decoder.name.contains("qcom", ignoreCase = true) ||
+                        decoder.name.contains("exynos", ignoreCase = true) ||
+                        decoder.name.contains("mtk", ignoreCase = true) ||
+                        decoder.name.contains("qti", ignoreCase = true) ||
+                        decoder.name.contains("tensor", ignoreCase = true) ||
+                        decoder.name.contains("hisi", ignoreCase = true)) 1 else 0
+                }
+            )
         }
 
         val renderersFactory = SafeRenderersFactory(context, mediaCodecSelector)
@@ -372,26 +360,36 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
     }
     
-    androidx.compose.runtime.LaunchedEffect(videoUrl, forceSoftwareDecoder) {
+    androidx.compose.runtime.LaunchedEffect(videoUrl) {
         val uri = android.net.Uri.parse(videoUrl)
         val mediaItemBuilder = MediaItem.Builder().setUri(uri)
         
         val path = uri.path?.lowercase() ?: ""
+        val urlLower = videoUrl.lowercase()
         when {
-            path.endsWith(".m3u8") || videoUrl.contains(".m3u8") -> {
+            path.endsWith(".m3u8") || urlLower.contains(".m3u8") -> {
                 mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             }
-            path.endsWith(".mpd") || videoUrl.contains(".mpd") -> {
+            path.endsWith(".mpd") || urlLower.contains(".mpd") -> {
                 mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
             }
-            path.endsWith(".mkv") || videoUrl.contains(".mkv") -> {
+            path.endsWith(".mkv") || urlLower.contains(".mkv") -> {
                 mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MATROSKA)
             }
-            path.endsWith(".webm") || videoUrl.contains(".webm") -> {
+            path.endsWith(".webm") || urlLower.contains(".webm") -> {
                 mediaItemBuilder.setMimeType(MimeTypes.VIDEO_WEBM)
             }
-            path.endsWith(".mp4") || videoUrl.contains(".mp4") -> {
+            path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov") || urlLower.contains(".mp4") -> {
                 mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+            }
+            path.endsWith(".ts") || urlLower.contains(".ts") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP2T)
+            }
+            path.endsWith(".avi") || urlLower.contains(".avi") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_AVI)
+            }
+            path.endsWith(".flv") || urlLower.contains(".flv") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_FLV)
             }
         }
 
@@ -407,7 +405,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     }
 
     var codecRetryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val playerListener = remember(forceSoftwareDecoder) {
+    val playerListener = remember {
         object : androidx.media3.common.Player.Listener {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 val savedLang = globalPrefs.getString("global_player_subtitle_lang", null)
@@ -471,19 +469,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     val currentPos = Math.max(0L, exoPlayer.currentPosition)
                     val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
                     prefs.edit().putLong(videoUrl, currentPos).apply()
-                    try {
-                        exoPlayer.pause()
-                        exoPlayer.stop()
-                    } catch (e: Exception) {
-                        // ignore
-                    }
-
-                    if (!forceSoftwareDecoder) {
-                        android.widget.Toast.makeText(context, "Switching to software decoder...", android.widget.Toast.LENGTH_SHORT).show()
-                        forceSoftwareDecoder = true
-                    } else if (codecRetryCount < 2) {
+                    
+                    if (codecRetryCount < 2) {
                         codecRetryCount++
-                        android.widget.Toast.makeText(context, "Retrying in compatibility mode...", android.widget.Toast.LENGTH_SHORT).show()
+                        try {
+                            exoPlayer.pause()
+                            exoPlayer.stop()
+                        } catch (e: Exception) {}
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                             .setMaxVideoSize(1920, 1080)
                             .build()
