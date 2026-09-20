@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,17 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.theme.MyApplicationTheme
 
 enum class Screen { Web, Video, Downloads }
 
 class MainActivity : ComponentActivity() {
+    private var onNewVideoUrlCallback: ((String) -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppDownloadManager.init(applicationContext)
@@ -36,10 +42,47 @@ class MainActivity : ComponentActivity() {
             initialVideoUrl = intent.dataString
         }
 
+        // Immediately lock orientation on mobile before composing first frame
+        if (isMobileDevice(this)) {
+            if (initialVideoUrl != null) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
+
         setContent {
             MyApplicationTheme {
+                val context = LocalContext.current
+                val activity = context as? ComponentActivity
+                val isMobile = remember { isMobileDevice(context) }
+
                 var currentScreen by remember { mutableStateOf(if (initialVideoUrl != null) Screen.Video else Screen.Web) }
                 var videoUrl by remember { mutableStateOf(initialVideoUrl) }
+
+                DisposableEffect(Unit) {
+                    onNewVideoUrlCallback = { url ->
+                        videoUrl = url
+                        currentScreen = Screen.Video
+                    }
+                    onDispose {
+                        onNewVideoUrlCallback = null
+                    }
+                }
+
+                LaunchedEffect(currentScreen, isMobile) {
+                    activity?.let { act ->
+                        if (currentScreen == Screen.Video) {
+                            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            if (isMobile) {
+                                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                        }
+                    }
+                }
 
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     // Always keep WebView in composition to prevent reloading,
@@ -62,17 +105,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Overlay Video Player
+                    // Overlay Video Player with fast, smooth fade
                     androidx.compose.animation.AnimatedVisibility(
                         visible = currentScreen == Screen.Video,
-                        enter = androidx.compose.animation.slideInVertically(
-                            initialOffsetY = { it },
-                            animationSpec = androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(250)),
-                        exit = androidx.compose.animation.slideOutVertically(
-                            targetOffsetY = { it },
-                            animationSpec = androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(250))
+                        enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(200)),
+                        exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
                     ) {
                         BackHandler {
                             currentScreen = Screen.Web
@@ -112,6 +149,16 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.dataString?.let { url ->
+                onNewVideoUrlCallback?.invoke(url)
             }
         }
     }

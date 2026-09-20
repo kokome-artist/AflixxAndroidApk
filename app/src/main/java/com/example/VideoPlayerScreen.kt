@@ -559,7 +559,15 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            activity?.requestedOrientation = originalOrientation
+            activity?.requestedOrientation = if (isMobileDevice(context)) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                if (originalOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                    originalOrientation
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
             
             // Persist brightness and volume settings globally
             globalPrefs.edit()
