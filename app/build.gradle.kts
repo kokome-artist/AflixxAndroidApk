@@ -21,6 +21,24 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    }
+  }
+
+  packaging {
+    resources {
+      excludes += listOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "META-INF/DEPENDENCIES",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/*.version"
+      )
+    }
+    jniLibs {
+      useLegacyPackaging = false
+    }
   }
 
   signingConfigs {
@@ -126,10 +144,11 @@ dependencies {
   // implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
-  implementation(libs.media3.exoplayer)
-  implementation(libs.media3.exoplayer.hls)
-  implementation(libs.media3.exoplayer.dash)
-  implementation(libs.media3.ui)
+  // implementation(libs.media3.exoplayer)
+  // implementation(libs.media3.exoplayer.hls)
+  // implementation(libs.media3.exoplayer.dash)
+  // implementation(libs.media3.ui)
+  implementation("org.videolan.android:libvlc-all:3.6.5")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
