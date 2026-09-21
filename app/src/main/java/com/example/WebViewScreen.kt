@@ -51,6 +51,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
+
+private val BLOCKED_TRACKER_HOSTS = listOf(
+    "google-analytics.com",
+    "googletagmanager.com",
+    "doubleclick.net",
+    "googlesyndication.com",
+    "adservice.google.com",
+    "facebook.net",
+    "clarity.ms",
+    "scorecardresearch.com",
+    "quantserve.com",
+    "adroll.com",
+    "criteo.com",
+    "outbrain.com",
+    "taboola.com",
+    "moatads.com",
+    "popads.net",
+    "propellerads.com",
+    "adnxs.com",
+    "rubiconproject.com",
+    "openx.net",
+    "pubmatic.com"
+)
+
 @Composable
 fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownloads: () -> Unit) {
     val context = LocalContext.current
@@ -164,19 +190,52 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                 modifier = Modifier.fillMaxSize(),
                 update = { view -> 
                     view.visibility = if (isVisible) android.view.View.VISIBLE else android.view.View.GONE
-                    if (isVisible) view.onResume() else view.onPause()
+                    if (isVisible) {
+                        view.onResume()
+                        view.resumeTimers()
+                    } else {
+                        view.onPause()
+                        view.pauseTimers()
+                    }
                 },
                 factory = { ctx ->
                     WebView(ctx).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
+                        overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                        isNestedScrollingEnabled = false
                         layoutParams = android.view.ViewGroup.LayoutParams(
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         webViewRef = this
-                                                settings.javaScriptEnabled = true
+
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            mediaPlaybackRequiresUserGesture = false
+                            userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
+                            setSupportZoom(false)
+                            builtInZoomControls = false
+                            displayZoomControls = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            offscreenPreRaster = true
+                            @Suppress("DEPRECATION")
+                            setRenderPriority(android.webkit.WebSettings.RenderPriority.HIGH)
+                        }
+                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+
+                        val cookieManager = android.webkit.CookieManager.getInstance()
+                        cookieManager.setAcceptCookie(true)
+                        cookieManager.setAcceptThirdPartyCookies(this, true)
+
                         addJavascriptInterface(object : Any() {
                             @android.webkit.JavascriptInterface
                             fun openDownloads() {
@@ -185,19 +244,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                                 }
                             }
                         }, "AndroidApp")
-                        settings.domStorageEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        
-                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.databaseEnabled = true
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
-                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        
+
                         webChromeClient = android.webkit.WebChromeClient()
 
                         webViewClient = object : WebViewClient() {
@@ -208,6 +255,38 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
                                 canGoBack = view?.canGoBack() == true
+                                // Enable smooth native momentum scrolling and remove click delays
+                                view?.evaluateJavascript(
+                                    """
+                                    (function() {
+                                        if (!document.getElementById('aflixx-fast-style')) {
+                                            var s = document.createElement('style');
+                                            s.id = 'aflixx-fast-style';
+                                            s.textContent = '* { -webkit-overflow-scrolling: touch !important; -webkit-tap-highlight-color: transparent !important; touch-action: manipulation !important; } html, body { overscroll-behavior: none !important; }';
+                                            document.head.appendChild(s);
+                                        }
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
+
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): WebResourceResponse? {
+                                val host = request?.url?.host?.lowercase() ?: return super.shouldInterceptRequest(view, request)
+                                if (BLOCKED_TRACKER_HOSTS.any { host.contains(it) }) {
+                                    return WebResourceResponse(
+                                        "text/plain",
+                                        "UTF-8",
+                                        200,
+                                        "OK",
+                                        emptyMap(),
+                                        ByteArrayInputStream(ByteArray(0))
+                                    )
+                                }
+                                return super.shouldInterceptRequest(view, request)
                             }
                             
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

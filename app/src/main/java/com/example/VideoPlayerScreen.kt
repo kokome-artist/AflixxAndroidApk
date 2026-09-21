@@ -648,11 +648,14 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             android.graphics.Color.BLACK,
                             font
                         )
-                        if (true) {
-                            subtitleView?.setStyle(captionStyle)
-                            findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
-                            findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font
+                        subtitleView?.apply {
+                            setStyle(captionStyle)
+                            setApplyEmbeddedStyles(false)
+                            setFractionalTextSize(0.0533f)
+                            setBottomPaddingFraction(0.06f)
                         }
+                        findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
+                        findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font
                     } catch (e: Exception) {}
 
                     val playPauseButton = findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
