@@ -16,7 +16,6 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# LibVLC rules
--keep class org.videolan.libvlc.** { *; }
--dontwarn org.videolan.libvlc.**
-
+# If you keep the line number information, uncomment this to
+# hide the original source file name.
+#-renamesourcefileattribute SourceFile
