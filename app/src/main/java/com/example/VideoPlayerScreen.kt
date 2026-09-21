@@ -165,6 +165,88 @@ fun formatDuration(ms: Long): String {
     }
 }
 
+data class DetailedTrackInfo(
+    val id: Int,
+    val name: String,
+    val language: String? = null,
+    val codec: String? = null,
+    val detailTag: String? = null
+)
+
+fun extractDetailedTracks(mediaPlayer: MediaPlayer): Pair<List<DetailedTrackInfo>, List<DetailedTrackInfo>> {
+    val subtitleList = mutableListOf<DetailedTrackInfo>()
+    val audioList = mutableListOf<DetailedTrackInfo>()
+
+    val media = mediaPlayer.media
+    val mediaTracks = mutableListOf<IMedia.Track>()
+    if (media != null) {
+        try {
+            for (i in 0 until media.trackCount) {
+                media.getTrack(i)?.let { mediaTracks.add(it) }
+            }
+        } catch (_: Exception) {}
+    }
+
+    // Process Subtitles
+    mediaPlayer.spuTracks?.forEach { spuDesc ->
+        if (spuDesc.id != -1) {
+            val matchedTrack = mediaTracks.firstOrNull { it.id == spuDesc.id } as? IMedia.SubtitleTrack
+            val langCode = matchedTrack?.language?.takeIf { it.isNotBlank() }
+            val langDisplay = langCode?.let {
+                try { Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() } ?: it.uppercase() } catch (_: Exception) { it.uppercase() }
+            }
+            val codec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
+            val encoding = matchedTrack?.encoding?.takeIf { it.isNotBlank() }
+            val detailTag = listOfNotNull(codec, encoding).joinToString(" • ").takeIf { it.isNotBlank() }
+
+            subtitleList.add(
+                DetailedTrackInfo(
+                    id = spuDesc.id,
+                    name = spuDesc.name,
+                    language = langDisplay,
+                    codec = codec,
+                    detailTag = detailTag
+                )
+            )
+        }
+    }
+
+    // Process Audio
+    mediaPlayer.audioTracks?.forEach { audioDesc ->
+        if (audioDesc.id != -1) {
+            val matchedTrack = mediaTracks.firstOrNull { it.id == audioDesc.id } as? IMedia.AudioTrack
+            val langCode = matchedTrack?.language?.takeIf { it.isNotBlank() }
+            val langDisplay = langCode?.let {
+                try { Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() } ?: it.uppercase() } catch (_: Exception) { it.uppercase() }
+            }
+            val codec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
+            val channels = matchedTrack?.channels?.takeIf { it > 0 }?.let {
+                when (it) {
+                    1 -> "Mono (1.0)"
+                    2 -> "Stereo (2.0)"
+                    6 -> "5.1 Surround"
+                    8 -> "7.1 Surround"
+                    else -> "$it Ch"
+                }
+            }
+            val sampleRate = matchedTrack?.rate?.takeIf { it > 0 }?.let { "${it / 1000} kHz" }
+            val detailTag = listOfNotNull(codec, channels, sampleRate).joinToString(" • ").takeIf { it.isNotBlank() }
+
+            audioList.add(
+                DetailedTrackInfo(
+                    id = audioDesc.id,
+                    name = audioDesc.name,
+                    language = langDisplay,
+                    codec = codec,
+                    detailTag = detailTag
+                )
+            )
+        }
+    }
+
+    return Pair(subtitleList, audioList)
+}
+
 /**
  * Isolated state container for playback progress to prevent recomposition
  * of the main video layout and player surfaces on time change ticks.
@@ -231,9 +313,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     // Track states
     var subtitleMenuExpanded by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
-    var availableSubtitles by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var availableSubtitles by remember { mutableStateOf<List<DetailedTrackInfo>>(emptyList()) }
     var currentSubtitleId by remember { mutableIntStateOf(-1) }
-    var availableAudioTracks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var availableAudioTracks by remember { mutableStateOf<List<DetailedTrackInfo>>(emptyList()) }
     var currentAudioTrackId by remember { mutableIntStateOf(-1) }
 
     // Scale / Aspect ratio state
@@ -272,10 +354,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
                 mediaPlayer.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(destFile), true)
                 Toast.makeText(context, "Subtitle loaded", Toast.LENGTH_SHORT).show()
-                mediaPlayer.spuTracks?.let { tracks ->
-                    availableSubtitles = tracks.map { it.id to it.name }
-                    currentSubtitleId = mediaPlayer.spuTrack
-                }
+                val (subs, audios) = extractDetailedTracks(mediaPlayer)
+                availableSubtitles = subs
+                availableAudioTracks = audios
+                currentSubtitleId = mediaPlayer.spuTrack
             } catch (e: Exception) {
                 Toast.makeText(context, "Error loading subtitle: ${e.message}", Toast.LENGTH_SHORT).show()
             }
@@ -370,14 +452,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     isBuffering = buf < 100f
                 }
                 MediaPlayer.Event.Vout, MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
-                    mediaPlayer.spuTracks?.let { tracks ->
-                        availableSubtitles = tracks.map { it.id to it.name }
-                        currentSubtitleId = mediaPlayer.spuTrack
-                    }
-                    mediaPlayer.audioTracks?.let { tracks ->
-                        availableAudioTracks = tracks.map { it.id to it.name }
-                        currentAudioTrackId = mediaPlayer.audioTrack
-                    }
+                    val (subs, audios) = extractDetailedTracks(mediaPlayer)
+                    availableSubtitles = subs
+                    availableAudioTracks = audios
+                    currentSubtitleId = mediaPlayer.spuTrack
+                    currentAudioTrackId = mediaPlayer.audioTrack
                 }
                 MediaPlayer.Event.EncounteredError -> {
                     isBuffering = false
@@ -717,10 +796,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         IconButton(
                             onClick = {
                                 lastInteractionTime = System.currentTimeMillis()
-                                mediaPlayer.spuTracks?.let { tracks ->
-                                    availableSubtitles = tracks.map { it.id to it.name }
-                                    currentSubtitleId = mediaPlayer.spuTrack
-                                }
+                                val (subs, audios) = extractDetailedTracks(mediaPlayer)
+                                availableSubtitles = subs
+                                availableAudioTracks = audios
+                                currentSubtitleId = mediaPlayer.spuTrack
                                 subtitleMenuExpanded = true
                             },
                             modifier = Modifier.size(44.dp)
@@ -735,10 +814,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         DropdownMenu(
                             expanded = subtitleMenuExpanded,
                             onDismissRequest = { subtitleMenuExpanded = false },
-                            modifier = Modifier.background(Color(0xFF1E1E1E))
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 320.dp)
+                                .background(Color(0xFF1E1E1E))
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Turn Off", color = Color.White) },
+                                text = {
+                                    Column {
+                                        Text("Turn Off", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                        Text("Disable subtitles", color = Color.Gray, fontSize = 11.sp)
+                                    }
+                                },
                                 trailingIcon = {
                                     if (currentSubtitleId == -1) {
                                         Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
@@ -752,23 +838,60 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 }
                             )
 
-                            availableSubtitles.forEach { (trackId, trackName) ->
-                                if (trackId != -1) {
-                                    DropdownMenuItem(
-                                        text = { Text(trackName, color = Color.White) },
-                                        trailingIcon = {
-                                            if (currentSubtitleId == trackId) {
-                                                Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                            availableSubtitles.forEach { track ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    track.language ?: track.name,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 14.sp
+                                                )
+                                                track.codec?.let { codecName ->
+                                                    Surface(
+                                                        color = Color(0xFF333333),
+                                                        shape = RoundedCornerShape(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = codecName,
+                                                            color = Color(0xFFE0E0E0),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        },
-                                        onClick = {
-                                            mediaPlayer.setSpuTrack(trackId)
-                                            currentSubtitleId = trackId
-                                            globalPrefs.edit().putString("global_player_subtitle_lang", trackName).apply()
-                                            subtitleMenuExpanded = false
+                                            val subDetails = listOfNotNull(
+                                                track.name.takeIf { it != track.language },
+                                                track.detailTag
+                                            ).distinct().joinToString(" • ")
+                                            if (subDetails.isNotBlank()) {
+                                                Text(
+                                                    text = subDetails,
+                                                    color = Color(0xFFAAAAAA),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
                                         }
-                                    )
-                                }
+                                    },
+                                    trailingIcon = {
+                                        if (currentSubtitleId == track.id) {
+                                            Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                        }
+                                    },
+                                    onClick = {
+                                        mediaPlayer.setSpuTrack(track.id)
+                                        currentSubtitleId = track.id
+                                        globalPrefs.edit().putString("global_player_subtitle_lang", track.name).apply()
+                                        subtitleMenuExpanded = false
+                                    }
+                                )
                             }
                         }
                     }
@@ -778,10 +901,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         IconButton(
                             onClick = {
                                 lastInteractionTime = System.currentTimeMillis()
-                                mediaPlayer.audioTracks?.let { tracks ->
-                                    availableAudioTracks = tracks.map { it.id to it.name }
-                                    currentAudioTrackId = mediaPlayer.audioTrack
-                                }
+                                val (subs, audios) = extractDetailedTracks(mediaPlayer)
+                                availableSubtitles = subs
+                                availableAudioTracks = audios
+                                currentAudioTrackId = mediaPlayer.audioTrack
                                 audioMenuExpanded = true
                             },
                             modifier = Modifier.size(44.dp)
@@ -796,26 +919,72 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         DropdownMenu(
                             expanded = audioMenuExpanded,
                             onDismissRequest = { audioMenuExpanded = false },
-                            modifier = Modifier.background(Color(0xFF1E1E1E))
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 320.dp)
+                                .background(Color(0xFF1E1E1E))
                         ) {
                             if (availableAudioTracks.isEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text("Default Audio", color = Color.White) },
+                                    text = {
+                                        Column {
+                                            Text("Default Audio", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                            Text("Stereo (2.0)", color = Color.Gray, fontSize = 11.sp)
+                                        }
+                                    },
                                     trailingIcon = { Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp)) },
                                     onClick = { audioMenuExpanded = false }
                                 )
                             } else {
-                                availableAudioTracks.forEach { (trackId, trackName) ->
+                                availableAudioTracks.forEach { track ->
                                     DropdownMenuItem(
-                                        text = { Text(trackName, color = Color.White) },
+                                        text = {
+                                            Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        track.language ?: track.name,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 14.sp
+                                                    )
+                                                    track.codec?.let { codecName ->
+                                                        Surface(
+                                                            color = Color(0xFF2E3D4F),
+                                                            shape = RoundedCornerShape(4.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = codecName,
+                                                                color = Color(0xFF81D4FA),
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                val audioDetails = listOfNotNull(
+                                                    track.name.takeIf { it != track.language },
+                                                    track.detailTag
+                                                ).distinct().joinToString(" • ")
+                                                if (audioDetails.isNotBlank()) {
+                                                    Text(
+                                                        text = audioDetails,
+                                                        color = Color(0xFFAAAAAA),
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                        },
                                         trailingIcon = {
-                                            if (currentAudioTrackId == trackId) {
+                                            if (currentAudioTrackId == track.id) {
                                                 Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
                                             }
                                         },
                                         onClick = {
-                                            mediaPlayer.setAudioTrack(trackId)
-                                            currentAudioTrackId = trackId
+                                            mediaPlayer.setAudioTrack(track.id)
+                                            currentAudioTrackId = track.id
                                             audioMenuExpanded = false
                                         }
                                     )
