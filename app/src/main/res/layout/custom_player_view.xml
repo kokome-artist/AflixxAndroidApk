@@ -4,10 +4,34 @@
     android:id="@+id/player_view"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    app:surface_type="texture_view"
+    android:background="@android:color/black"
+    app:surface_type="surface_view"
     app:use_controller="true"
     app:show_subtitle_button="true"
     app:show_next_button="false"
     app:show_previous_button="false"
     app:show_fastforward_button="true"
-    app:show_rewind_button="true" />
+    app:show_rewind_button="true">
+
+    <androidx.media3.ui.AspectRatioFrameLayout
+        android:id="@id/exo_content_frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center" />
+
+    <!-- SubtitleView placed directly in root player view to maintain fixed placement regardless of video aspect ratio or zoom mode -->
+    <androidx.media3.ui.SubtitleView
+        android:id="@id/exo_subtitles"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="44dp"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp" />
+
+    <View
+        android:id="@id/exo_controller_placeholder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</com.example.MyPlayerView>

@@ -2,7 +2,7 @@ package com.example
 
 import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.filled.Warning
+import com.example.ui.AppIcons
 import com.example.ui.theme.RedPrimary
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.CloudOff
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -113,7 +110,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                 modifier = Modifier.padding(32.dp).background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(32.dp)
             ) {
                 Icon(
-                    androidx.compose.material.icons.Icons.Default.Warning,
+                    AppIcons.Warning,
                     contentDescription = "Offline",
                     tint = RedPrimary,
                     modifier = Modifier.size(64.dp)

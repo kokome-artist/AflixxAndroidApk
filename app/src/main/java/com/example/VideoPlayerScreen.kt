@@ -1,116 +1,107 @@
 package com.example
 
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.runtime.mutableFloatStateOf
-
-
-
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.os.Build
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewGroup.MarginLayoutParams
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.annotation.OptIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.TrackSelectionOverride
-
-import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.UploadFile
+import android.widget.TextView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.core.content.res.ResourcesCompat
-import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.C
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-import androidx.media3.extractor.mkv.MatroskaExtractor
-import androidx.media3.extractor.mp4.Mp4Extractor
-import android.widget.TextView
-import android.view.View
-import android.view.ViewGroup.MarginLayoutParams
-import android.content.Context
-import android.media.AudioManager
-import android.view.MotionEvent
-import kotlin.math.abs
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.BrightnessHigh
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.LaunchedEffect
-import java.io.File
-import java.util.zip.ZipInputStream
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import com.example.ui.AppIcons
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 
 fun formatVideoTitle(rawTitle: String): String {
     var title = rawTitle
@@ -118,20 +109,20 @@ fun formatVideoTitle(rawTitle: String): String {
         title = title.substringBeforeLast(".")
     }
     title = title.replace(".", " ").replace("_", " ").trim()
-    
+
     val yearRegex = Regex("""\(?(20\d{2}|19\d{2})\)?""")
     val sxxExxRegex = Regex("""S(\d{1,2})\s*E(\d{1,2})(?:\s*[-_]\s*E?(\d{1,2})|\s+E(\d{1,2}))?""", RegexOption.IGNORE_CASE)
     val exxRegex = Regex("""E(\d{1,2})(?:\s*[-_]\s*E?(\d{1,2})|\s+E(\d{1,2}))?""", RegexOption.IGNORE_CASE)
     val seasonRegex = Regex("""Season\s*(\d{1,2})""", RegexOption.IGNORE_CASE)
     val completeRegex = Regex("""Complete""", RegexOption.IGNORE_CASE)
     val qualityRegex = Regex("""(720p|1080p|480p|360p|2160p|4K)""", RegexOption.IGNORE_CASE)
-    
+
     val yearMatch = yearRegex.find(title)
-    
+
     var baseName = ""
     var afterName = title
     var year = ""
-    
+
     if (yearMatch != null) {
         year = yearMatch.groupValues[1]
         baseName = title.substring(0, yearMatch.range.first).trim()
@@ -143,7 +134,7 @@ fun formatVideoTitle(rawTitle: String): String {
             seasonRegex.find(title),
             qualityRegex.find(title)
         ).minByOrNull { it.range.first }
-        
+
         if (firstMatch != null) {
             baseName = title.substring(0, firstMatch.range.first).trim()
             afterName = title.substring(firstMatch.range.first).trim()
@@ -152,23 +143,23 @@ fun formatVideoTitle(rawTitle: String): String {
             afterName = ""
         }
     }
-    
+
     baseName = baseName.trim(' ', '-', '(', '[')
-    baseName = baseName.split(" ").filter { it.isNotEmpty() }.joinToString(" ") { 
-        it.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() } 
+    baseName = baseName.split(" ").filter { it.isNotEmpty() }.joinToString(" ") {
+        it.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() }
     }
-    
+
     var episodeStr = ""
     val sMatch = sxxExxRegex.find(afterName)
     val eMatch = exxRegex.find(afterName)
     val seasonMatch = seasonRegex.find(afterName)
     val isComplete = completeRegex.containsMatchIn(afterName)
-    
+
     if (sMatch != null && (eMatch == null || sMatch.range.first <= eMatch.range.first)) {
         val season = sMatch.groupValues[1].padStart(2, '0')
         val ep1 = sMatch.groupValues[2].padStart(2, '0')
         val ep2 = sMatch.groupValues.getOrNull(3)?.takeIf { it.isNotEmpty() } ?: sMatch.groupValues.getOrNull(4)?.takeIf { it.isNotEmpty() }
-        
+
         episodeStr = "S$season E$ep1"
         if (ep2 != null) {
             episodeStr += "-E${ep2.padStart(2, '0')}"
@@ -176,12 +167,12 @@ fun formatVideoTitle(rawTitle: String): String {
     } else if (eMatch != null && (seasonMatch == null || eMatch.range.first < seasonMatch.range.first)) {
         val ep1 = eMatch.groupValues[1].padStart(2, '0')
         val ep2 = eMatch.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: eMatch.groupValues.getOrNull(3)?.takeIf { it.isNotEmpty() }
-        
+
         var season = "01"
         if (seasonMatch != null) {
             season = seasonMatch.groupValues[1].padStart(2, '0')
         }
-        
+
         episodeStr = "S$season E$ep1"
         if (ep2 != null) {
             episodeStr += "-E${ep2.padStart(2, '0')}"
@@ -193,63 +184,79 @@ fun formatVideoTitle(rawTitle: String): String {
             episodeStr += " Complete"
         }
     }
-    
+
     var qualityStr = ""
     val qMatch = qualityRegex.find(afterName)
     if (qMatch != null) {
         qualityStr = qMatch.groupValues[1].lowercase()
     }
-    
+
     val parts = mutableListOf<String>()
     if (baseName.isNotEmpty()) parts.add(baseName)
     if (year.isNotEmpty()) parts.add("($year)")
     if (episodeStr.isNotEmpty()) parts.add(episodeStr)
     if (qualityStr.isNotEmpty()) parts.add(qualityStr)
-    
+
     if (parts.isEmpty()) return rawTitle
     return parts.joinToString(" ")
 }
 
-@kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+data class TrackItem(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val group: Tracks.Group,
+    val name: String,
+    val desc: String,
+    val isSelected: Boolean
+)
+
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
-    var audioMenuExpanded by remember { mutableStateOf(false) }
-    var subtitleMenuExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = context as? Activity
-    
+    val coroutineScope = rememberCoroutineScope()
+
     val globalPrefs = remember { context.getSharedPreferences("PlayerGlobalPreferences", Context.MODE_PRIVATE) }
-    val initialBrightness = remember { globalPrefs.getFloat("global_player_brightness", 0.5f).coerceIn(0.01f, 1.0f) }
-    
+    val initialBrightness = remember { globalPrefs.getFloat("global_player_brightness", 0.5f).coerceIn(0.02f, 1.0f) }
+
     var isControllerVisible by remember { mutableStateOf(true) }
-    var resizeModeState by remember { mutableStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    
+    var resizeModeState by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+
     var isSwipingState by remember { mutableStateOf(false) }
     var swipeIsVolumeState by remember { mutableStateOf(false) }
     var swipeProgressState by remember { mutableFloatStateOf(0f) }
     var playerBrightness by remember { mutableFloatStateOf(initialBrightness) }
-    
+
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
-    // Restore global volume on launch
+    var showSubtitleSheet by remember { mutableStateOf(false) }
+    var showAudioSheet by remember { mutableStateOf(false) }
+
+    var subtitleTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var audioTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var isSubtitleOff by remember { mutableStateOf(false) }
+
+    // Restore saved volume on startup
     LaunchedEffect(Unit) {
         val savedVol = globalPrefs.getInt("global_player_volume", -1)
         if (savedVol in 0..maxVolume) {
             try {
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVol, 0)
             } catch (e: Exception) {
-                // ignore
+                // Ignore
             }
         }
     }
-    
+
     var seekFeedbackText by remember { mutableStateOf("") }
     var seekFeedbackVisible by remember { mutableStateOf(false) }
-    
+
     LaunchedEffect(seekFeedbackVisible) {
         if (seekFeedbackVisible) {
-            kotlinx.coroutines.delay(800)
+            delay(800)
             seekFeedbackVisible = false
         }
     }
@@ -268,24 +275,23 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     .build()
             } ?: emptyList()
     }
-    
+
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 60000, 1000, 2000)
-            .setBackBuffer(60000, true)
+            .setBufferDurationsMs(15000, 50000, 1000, 2000)
+            .setBackBuffer(40000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-            
+
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(25000)
-            
+
         val cacheDataSourceFactory = MediaCacheManager.createCacheDataSourceFactory(context, httpDataSourceFactory)
-            
         val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, cacheDataSourceFactory)
-            
+
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setTsExtractorFlags(
@@ -298,8 +304,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
-            
-            // Prioritize hardware-accelerated decoders exclusively with full HEVC / H.264 / VP9 / AV1 support
             decoders.sortedWith(
                 compareByDescending<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> { decoder ->
                     if (decoder.hardwareAccelerated && !decoder.softwareOnly) 3
@@ -307,7 +311,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     else if (decoder.hardwareAccelerated) 1
                     else 0
                 }.thenByDescending { decoder ->
-                    // Prioritize Main10 / 10-bit HDR for HEVC (H.265) & VP9
                     val hasMain10 = decoder.getProfileLevels()?.any {
                         it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
                         it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
@@ -335,7 +338,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 .setExceedVideoConstraintsIfNecessary(true)
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
-            
+
             val savedLang = globalPrefs.getString("global_player_subtitle_lang", null)
             if (savedLang == "off") {
                 paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -359,38 +362,22 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             }
     }
-    
-    androidx.compose.runtime.LaunchedEffect(videoUrl) {
+
+    LaunchedEffect(videoUrl) {
         val uri = android.net.Uri.parse(videoUrl)
         val mediaItemBuilder = MediaItem.Builder().setUri(uri)
-        
+
         val path = uri.path?.lowercase() ?: ""
         val urlLower = videoUrl.lowercase()
         when {
-            path.endsWith(".m3u8") || urlLower.contains(".m3u8") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            }
-            path.endsWith(".mpd") || urlLower.contains(".mpd") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-            }
-            path.endsWith(".mkv") || urlLower.contains(".mkv") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MATROSKA)
-            }
-            path.endsWith(".webm") || urlLower.contains(".webm") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_WEBM)
-            }
-            path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov") || urlLower.contains(".mp4") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
-            }
-            path.endsWith(".ts") || urlLower.contains(".ts") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP2T)
-            }
-            path.endsWith(".avi") || urlLower.contains(".avi") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_AVI)
-            }
-            path.endsWith(".flv") || urlLower.contains(".flv") -> {
-                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_FLV)
-            }
+            path.endsWith(".m3u8") || urlLower.contains(".m3u8") -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            path.endsWith(".mpd") || urlLower.contains(".mpd") -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+            path.endsWith(".mkv") || urlLower.contains(".mkv") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MATROSKA)
+            path.endsWith(".webm") || urlLower.contains(".webm") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_WEBM)
+            path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov") || urlLower.contains(".mp4") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+            path.endsWith(".ts") || urlLower.contains(".ts") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP2T)
+            path.endsWith(".avi") || urlLower.contains(".avi") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_AVI)
+            path.endsWith(".flv") || urlLower.contains(".flv") -> mediaItemBuilder.setMimeType(MimeTypes.VIDEO_FLV)
         }
 
         if (subtitleConfigurations.isNotEmpty()) {
@@ -404,51 +391,52 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         exoPlayer.playWhenReady = true
     }
 
-    var codecRetryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var codecRetryCount by remember { mutableIntStateOf(0) }
     val playerListener = remember {
-        object : androidx.media3.common.Player.Listener {
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                val savedLang = globalPrefs.getString("global_player_subtitle_lang", null)
-                if (savedLang == "off") {
-                    if (!exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                            .build()
-                    }
-                } else if (!savedLang.isNullOrEmpty()) {
-                    val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                    val hasSelected = textGroups.any { group ->
-                        (0 until group.length).any { group.isTrackSelected(it) }
-                    }
-                    if (!hasSelected && textGroups.isNotEmpty()) {
-                        var matchedGroup: androidx.media3.common.Tracks.Group? = null
-                        var matchedIndex = -1
-                        for (group in textGroups) {
-                            for (i in 0 until group.length) {
-                                val format = group.mediaTrackGroup.getFormat(i)
-                                val lang = format.language ?: ""
-                                val label = format.label ?: ""
-                                if (lang.equals(savedLang, ignoreCase = true) ||
-                                    label.equals(savedLang, ignoreCase = true) ||
-                                    (savedLang.length >= 2 && lang.startsWith(savedLang.take(2), ignoreCase = true)) ||
-                                    (savedLang.length >= 2 && label.contains(savedLang, ignoreCase = true))) {
-                                    matchedGroup = group
-                                    matchedIndex = i
-                                    break
-                                }
-                            }
-                            if (matchedGroup != null) break
+        object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                // Pre-cache Subtitle & Audio tracks on the background of track change to avoid UI frame lag
+                val newSubtitles = mutableListOf<TrackItem>()
+                val newAudios = mutableListOf<TrackItem>()
+                val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+
+                val textDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                var hasSelectedText = false
+
+                textGroups.forEachIndexed { groupIdx, group ->
+                    for (i in 0 until group.length) {
+                        val format = group.mediaTrackGroup.getFormat(i)
+                        val isSelected = !textDisabled && group.isTrackSelected(i)
+                        if (isSelected) hasSelectedText = true
+                        val langCode = format.language
+                        val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                            Locale.forLanguageTag(langCode).getDisplayLanguage(Locale.ENGLISH).replaceFirstChar { it.uppercase() }
+                        } else {
+                            format.label ?: "Subtitle ${newSubtitles.size + 1}"
                         }
-                        if (matchedGroup != null && matchedIndex >= 0) {
-                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(TrackSelectionOverride(matchedGroup.mediaTrackGroup, listOf(matchedIndex)))
-                                .build()
-                        }
+                        val desc = getSubtitleTrackDescription(format)
+                        newSubtitles.add(TrackItem(groupIdx, i, group, name, desc, isSelected))
                     }
                 }
+                subtitleTracks = newSubtitles
+                isSubtitleOff = textDisabled || !hasSelectedText
+
+                audioGroups.forEachIndexed { groupIdx, group ->
+                    for (i in 0 until group.length) {
+                        val format = group.mediaTrackGroup.getFormat(i)
+                        val isSelected = group.isTrackSelected(i)
+                        val langCode = format.language
+                        val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
+                            Locale.forLanguageTag(langCode).getDisplayLanguage(Locale.ENGLISH).replaceFirstChar { it.uppercase() }
+                        } else {
+                            format.label ?: "Audio ${newAudios.size + 1}"
+                        }
+                        val desc = getAudioTrackDescription(format)
+                        newAudios.add(TrackItem(groupIdx, i, group, name, desc, isSelected))
+                    }
+                }
+                audioTracks = newAudios
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -460,44 +448,33 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                android.util.Log.e("VideoPlayerScreen", "Player error [${error.errorCodeName}]: ${error.message}", error)
                 val isCodecError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
-                
-                if (isCodecError) {
+
+                if (isCodecError && codecRetryCount < 2) {
+                    codecRetryCount++
                     val currentPos = Math.max(0L, exoPlayer.currentPosition)
-                    val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
-                    prefs.edit().putLong(videoUrl, currentPos).apply()
-                    
-                    if (codecRetryCount < 2) {
-                        codecRetryCount++
-                        try {
-                            exoPlayer.pause()
-                            exoPlayer.stop()
-                        } catch (e: Exception) {}
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                            .setMaxVideoSize(1920, 1080)
-                            .build()
-                        exoPlayer.prepare()
-                        if (currentPos > 0) exoPlayer.seekTo(currentPos)
-                        exoPlayer.play()
-                    } else {
-                        android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                } else {
-                    android.widget.Toast.makeText(context, "Playback error: ${error.errorCodeName}", android.widget.Toast.LENGTH_LONG).show()
+                    try {
+                        exoPlayer.pause()
+                        exoPlayer.stop()
+                    } catch (e: Exception) {}
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(1920, 1080)
+                        .build()
+                    exoPlayer.prepare()
+                    if (currentPos > 0) exoPlayer.seekTo(currentPos)
+                    exoPlayer.play()
                 }
             }
         }
     }
 
-    // Lifecycle effect for player instance (stops and releases player whenever decoder switches or screen is dismissed)
     DisposableEffect(exoPlayer) {
         exoPlayer.addListener(playerListener)
         onDispose {
             val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
-            if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+            if (exoPlayer.playbackState == Player.STATE_ENDED) {
                 prefs.edit().remove(videoUrl).apply()
             } else {
                 prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
@@ -510,12 +487,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val originalBrightness = activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 val prefs = context.getSharedPreferences("VideoProgress", Context.MODE_PRIVATE)
-                if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                if (exoPlayer.playbackState == Player.STATE_ENDED) {
                     prefs.edit().remove(videoUrl).apply()
                 } else {
                     prefs.edit().putLong(videoUrl, Math.max(0L, exoPlayer.currentPosition)).apply()
@@ -535,10 +510,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        
+
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        
+
         var originalCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
         activity?.window?.let { window ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -550,7 +525,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
             insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            
+
             val lp = window.attributes
             lp.screenBrightness = playerBrightness
             window.attributes = lp
@@ -568,13 +543,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }
-            
-            // Persist brightness and volume settings globally
+
             globalPrefs.edit()
                 .putFloat("global_player_brightness", playerBrightness)
                 .putInt("global_player_volume", audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
                 .apply()
-                
+
             activity?.window?.let { window ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     window.attributes = window.attributes.apply {
@@ -583,7 +557,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
                 val insetsController = WindowCompat.getInsetsController(window, window.decorView)
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
-                // Strictly reset screen brightness back to normal so it doesn't affect the rest of the app
                 val lp = window.attributes
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 window.attributes = lp
@@ -626,17 +599,16 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.VISIBLE
                         }
                     })
-                    
-                    // We remove PlayerView's internal system UI visibility changes
-                    // by setting an empty listener for system UI visibility, or resetting it.
+
                     setOnSystemUiVisibilityChangeListener {
-                        val window = (context as? android.app.Activity)?.window ?: (ctx as? android.app.Activity)?.window
+                        val window = (context as? Activity)?.window ?: (ctx as? Activity)?.window
                         if (window != null) {
-                            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                            insetsController.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                            insetsController.hide(WindowInsetsCompat.Type.systemBars())
                         }
                     }
 
+                    // Style Subtitles with fixed drop shadow and Jost Bold typography
                     try {
                         val typeface = ResourcesCompat.getFont(context, R.font.jost_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
                         val font = android.graphics.Typeface.create(typeface, android.graphics.Typeface.BOLD)
@@ -648,11 +620,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             android.graphics.Color.BLACK,
                             font
                         )
-                        if (true) {
-                            subtitleView?.setStyle(captionStyle)
-                            findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
-                            findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font
-                        }
+                        subtitleView?.setStyle(captionStyle)
+                        subtitleView?.setFractionalTextSize(0.052f)
+                        subtitleView?.setApplyEmbeddedStyles(false)
+                        subtitleView?.setApplyEmbeddedFontSizes(false)
+                        findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.typeface = font
+                        findViewById<TextView>(androidx.media3.ui.R.id.exo_duration)?.typeface = font
                     } catch (e: Exception) {}
 
                     val playPauseButton = findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
@@ -660,17 +633,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     val fwdButton = findViewById<View>(androidx.media3.ui.R.id.exo_ffwd)
                     val rewAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_rew_with_amount)
                     val fwdAmountButton = findViewById<View>(androidx.media3.ui.R.id.exo_ffwd_with_amount)
-                    
-                    
-                    val subtitleButton = findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)
-                    subtitleButton?.visibility = View.GONE
-                    val settingsButton = findViewById<View>(androidx.media3.ui.R.id.exo_settings)
-                    settingsButton?.visibility = View.GONE
 
-                    
+                    findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)?.visibility = View.GONE
+                    findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
+
                     val fullscreenButton = findViewById<View>(androidx.media3.ui.R.id.exo_fullscreen)
 
-                    listOf(playPauseButton, rewButton, fwdButton, rewAmountButton, fwdAmountButton, subtitleButton, settingsButton, fullscreenButton).forEach { btn ->
+                    listOf(playPauseButton, rewButton, fwdButton, rewAmountButton, fwdAmountButton, fullscreenButton).forEach { btn ->
                         btn?.scaleX = 1.15f
                         btn?.scaleY = 1.15f
                     }
@@ -687,6 +656,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         }
                     }
 
+                    // Ultra-smooth, lag-free gesture tracking
                     var touchStartX = 0f
                     var touchStartY = 0f
                     var gestureAnchorY = 0f
@@ -697,13 +667,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     var isGestureActive = false
                     var gestureDirectionLocked = false
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-                    
+
                     var lastTapTime = 0L
                     var tapCount = 0
-                    
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                    
+
                     setOnTouchListener { view, event ->
                         when (event.action) {
                             MotionEvent.ACTION_DOWN -> {
@@ -713,14 +680,14 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 touchStartX = event.x
                                 touchStartY = event.y
                                 gestureAnchorY = event.y
-                                
+
                                 val winBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
-                                baseBrightness = if (winBrightness in 0.01f..1.0f) winBrightness else playerBrightness
+                                baseBrightness = if (winBrightness in 0.02f..1.0f) winBrightness else playerBrightness
                                 lastAppliedBrightness = baseBrightness
                                 baseVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                                 lastAppliedVolume = Math.round(baseVolume)
                                 swipeIsVolumeState = event.x > view.width / 2f
-                                
+
                                 val currentTime = System.currentTimeMillis()
                                 if (currentTime - lastTapTime < 280) {
                                     tapCount++
@@ -732,12 +699,11 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                             (exoPlayer.currentPosition - 10000).coerceAtLeast(0)
                                         }
                                         exoPlayer.seekTo(seekPosition)
-                                        
+
                                         seekFeedbackText = if (isRightSide) "+10s" else "-10s"
                                         seekFeedbackVisible = true
-                                        
-                                        (view as? androidx.media3.ui.PlayerView)?.hideController()
-                                        
+
+                                        (view as? PlayerView)?.hideController()
                                         tapCount = 0
                                         return@setOnTouchListener true
                                     }
@@ -745,7 +711,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     tapCount = 1
                                 }
                                 lastTapTime = currentTime
-                                
                                 false
                             }
                             MotionEvent.ACTION_MOVE -> {
@@ -753,7 +718,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 val dy = event.y - touchStartY
                                 val absDx = Math.abs(dx)
                                 val absDy = Math.abs(dy)
-                                
+
                                 if (!isGestureActive && !gestureDirectionLocked) {
                                     if (absDy > touchSlop && absDy > absDx * 1.2f) {
                                         isGestureActive = true
@@ -761,30 +726,32 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         isSwipingState = true
                                         tapCount = 0
                                         swipeIsVolumeState = touchStartX > view.width / 2f
-                                        gestureAnchorY = event.y // Anchor exactly here to eliminate jump
+                                        gestureAnchorY = event.y
                                         hideController()
                                     } else if (absDx > touchSlop) {
                                         gestureDirectionLocked = true
                                     }
                                 }
-                                
+
                                 if (isGestureActive) {
                                     val deltaY = -(event.y - gestureAnchorY)
                                     val screenHeight = view.height.coerceAtLeast(1)
-                                    // 80% screen height = full 0% to 100% gesture sweep
                                     val deltaFraction = deltaY / (screenHeight * 0.8f)
-                                    
+
                                     if (swipeIsVolumeState) {
                                         val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
-                                        val targetVolInt = Math.round(targetVolFloat)
+                                        val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
                                         if (targetVolInt != lastAppliedVolume) {
-                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolInt, 0)
+                                            try {
+                                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolInt, 0)
+                                            } catch (e: Exception) {}
                                             lastAppliedVolume = targetVolInt
                                         }
                                         swipeProgressState = targetVolFloat / maxVolume.toFloat()
                                     } else {
-                                        val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
-                                        if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
+                                        // Clamp to 0.02f min to eliminate display driver sleep lockup when pulling brightness to zero
+                                        val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.02f, 1.0f)
+                                        if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.015f) {
                                             lastAppliedBrightness = targetBrightness
                                             playerBrightness = targetBrightness
                                             activity?.window?.let { window ->
@@ -807,12 +774,10 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     if (swipeIsVolumeState) {
                                         globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
                                     } else {
-                                        if (lastAppliedBrightness != playerBrightness) {
-                                            activity?.window?.let { window ->
-                                                val lp = window.attributes
-                                                lp.screenBrightness = playerBrightness
-                                                window.attributes = lp
-                                            }
+                                        activity?.window?.let { window ->
+                                            val lp = window.attributes
+                                            lp.screenBrightness = playerBrightness
+                                            window.attributes = lp
                                         }
                                         globalPrefs.edit().putFloat("global_player_brightness", playerBrightness).apply()
                                     }
@@ -827,47 +792,47 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 }
             },
             update = { playerView ->
-                val myView = playerView as? androidx.media3.ui.PlayerView
+                val myView = playerView as? PlayerView
                 if (myView?.player != exoPlayer) {
                     myView?.player = exoPlayer
                 }
                 myView?.resizeMode = resizeModeState
             }
         )
-        
-        androidx.compose.animation.AnimatedVisibility(
+
+        // Top Navigation & Actions Bar
+        AnimatedVisibility(
             visible = isControllerVisible,
             modifier = Modifier.align(Alignment.TopCenter),
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                        Brush.verticalGradient(
                             colors = listOf(Color(0xAA000000), Color.Transparent)
                         )
                     )
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                    .padding(horizontal = 16.dp, vertical = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onNavigateBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(AppIcons.Close, contentDescription = "Back", tint = Color.White)
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                
-                // Add Subtitle Picker
+
+                // Custom Subtitle File Loader
                 val subtitlePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                     if (uri != null) {
                         try {
-                            // Copy to local app storage to use as file
                             val inputStream = context.contentResolver.openInputStream(uri)
-                            val extension = context.contentResolver.getType(uri)?.let { 
-                                android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) 
+                            val extension = context.contentResolver.getType(uri)?.let {
+                                android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
                             } ?: "srt"
-                            val file = java.io.File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "custom_subtitle_${System.currentTimeMillis()}.$extension")
-                            val outputStream = java.io.FileOutputStream(file)
+                            val file = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "custom_subtitle_${System.currentTimeMillis()}.$extension")
+                            val outputStream = FileOutputStream(file)
                             inputStream?.copyTo(outputStream)
                             inputStream?.close()
                             outputStream.close()
@@ -877,155 +842,195 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         }
                     }
                 }
-                
+
                 IconButton(onClick = { subtitlePickerLauncher.launch("*/*") }) {
-                    Icon(Icons.Filled.UploadFile, contentDescription = "Load Subtitle", tint = Color.White)
+                    Icon(AppIcons.UploadFile, contentDescription = "Load Subtitle", tint = Color.White)
                 }
 
-                Box {
-                    IconButton(onClick = { subtitleMenuExpanded = true }) {
-                        Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
-                    }
-                    DropdownMenu(
-                        expanded = subtitleMenuExpanded,
-                        onDismissRequest = { subtitleMenuExpanded = false },
-                        modifier = Modifier.background(Color(0xFF222222))
-                    ) {
-                        val textGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                        
-                        val isTurnedOff = textGroups.all { group ->
-                            (0 until group.length).none { group.isTrackSelected(it) }
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Turn Off", color = Color.White) },
-                            trailingIcon = { if (isTurnedOff) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
-                            onClick = {
-                                globalPrefs.edit().putString("global_player_subtitle_lang", "off").apply()
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-                                    .build()
-                                subtitleMenuExpanded = false
-                            }
-                        )
-
-                        textGroups.forEach { group ->
-                            (0 until group.length).forEach { i ->
-                                val format = group.mediaTrackGroup.getFormat(i)
-                                val isSelected = group.isTrackSelected(i)
-                                val langCode = format.language
-                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
-                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
-                                } else {
-                                    "Subtitle ${i + 1}"
-                                }
-                                val desc = getSubtitleTrackDescription(format)
-                                
-                                DropdownMenuItem(
-                                    text = { 
-                                        Column {
-                                            Text(name, color = Color.White)
-                                            if (desc.isNotEmpty()) Text(desc, color = Color.Gray, fontSize = 12.sp)
-                                        }
-                                    },
-                                    trailingIcon = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
-                                    onClick = {
-                                        val chosenLang = format.language?.takeIf { it != "und" && it.isNotEmpty() } ?: format.label ?: "en"
-                                        globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                            .setPreferredTextLanguage(chosenLang)
-                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
-                                            .build()
-                                        subtitleMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                IconButton(onClick = { showSubtitleSheet = true }) {
+                    Icon(AppIcons.Subtitles, contentDescription = "Subtitles", tint = Color.White)
                 }
 
-                Box {
-                    IconButton(onClick = { audioMenuExpanded = true }) {
-                        Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
-                    }
-                    DropdownMenu(
-                        expanded = audioMenuExpanded,
-                        onDismissRequest = { audioMenuExpanded = false },
-                        modifier = Modifier.background(Color(0xFF222222))
-                    ) {
-                        val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                        if (audioGroups.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Default Audio", color = Color.White) },
-                                trailingIcon = { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
-                                onClick = { audioMenuExpanded = false }
-                            )
-                        }
-                        audioGroups.forEach { group ->
-                            (0 until group.length).forEach { i ->
-                                val format = group.mediaTrackGroup.getFormat(i)
-                                val isSelected = group.isTrackSelected(i)
-                                val langCode = format.language
-                                val name = if (langCode != null && langCode != "und" && langCode.length <= 5) {
-                                    java.util.Locale(langCode).displayLanguage.replaceFirstChar { it.uppercase() }
-                                } else {
-                                    "Audio ${i + 1}"
-                                }
-                                val desc = getAudioTrackDescription(format)
-                                
-                                DropdownMenuItem(
-                                    text = { 
-                                        Column {
-                                            Text(name, color = Color.White)
-                                            if (desc.isNotEmpty()) Text(desc, color = Color.Gray, fontSize = 12.sp)
-                                        }
-                                    },
-                                    trailingIcon = { if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
-                                    onClick = {
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
-                                            .build()
-                                        audioMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                IconButton(onClick = { showAudioSheet = true }) {
+                    Icon(AppIcons.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
                 }
 
+                // Aspect Ratio Toggle: Fixed Subtitles unaffected!
                 IconButton(onClick = {
                     resizeModeState = when (resizeModeState) {
-                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 }) {
-                    Icon(Icons.Filled.Fullscreen, contentDescription = "Aspect Ratio", tint = Color.White)
+                    Icon(AppIcons.Fullscreen, contentDescription = "Aspect Ratio", tint = Color.White)
                 }
             }
         }
-        
+
+        // Subtitle Selection Sheet
+        if (showSubtitleSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showSubtitleSheet = false },
+                containerColor = Color(0xFF1E1E1E),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                    Text(
+                        "Subtitles",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    HorizontalDivider(color = Color.DarkGray)
+
+                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        globalPrefs.edit().putString("global_player_subtitle_lang", "off").apply()
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                            .build()
+                                        isSubtitleOff = true
+                                        showSubtitleSheet = false
+                                    }
+                                    .padding(vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Turn Off", color = Color.White, fontSize = 15.sp)
+                                if (isSubtitleOff) {
+                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFF2E2E2E))
+                        }
+
+                        items(subtitleTracks) { track ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val chosenLang = track.group.mediaTrackGroup.getFormat(track.trackIndex).language?.takeIf { it != "und" && it.isNotEmpty() }
+                                            ?: track.group.mediaTrackGroup.getFormat(track.trackIndex).label ?: "en"
+                                        globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
+
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                            .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
+                                            .build()
+                                        isSubtitleOff = false
+                                        showSubtitleSheet = false
+                                    }
+                                    .padding(vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(track.name, color = Color.White, fontSize = 15.sp)
+                                    if (track.desc.isNotEmpty()) {
+                                        Text(track.desc, color = Color.Gray, fontSize = 12.sp)
+                                    }
+                                }
+                                if (!isSubtitleOff && track.isSelected) {
+                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFF2E2E2E))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Audio Track Selection Sheet
+        if (showAudioSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showAudioSheet = false },
+                containerColor = Color(0xFF1E1E1E),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                    Text(
+                        "Audio Tracks",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    HorizontalDivider(color = Color.DarkGray)
+
+                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                        if (audioTracks.isEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Default Audio", color = Color.White, fontSize = 15.sp)
+                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        } else {
+                            items(audioTracks) { track ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
+                                                .build()
+                                            showAudioSheet = false
+                                        }
+                                        .padding(vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(track.name, color = Color.White, fontSize = 15.sp)
+                                        if (track.desc.isNotEmpty()) {
+                                            Text(track.desc, color = Color.Gray, fontSize = 12.sp)
+                                        }
+                                    }
+                                    if (track.isSelected) {
+                                        Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                HorizontalDivider(color = Color(0xFF2E2E2E))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         GestureIndicatorOverlay(
             visible = isSwipingState,
             isVolume = swipeIsVolumeState,
             progress = swipeProgressState,
             modifier = Modifier.align(Alignment.Center)
         )
-        
-        androidx.compose.animation.AnimatedVisibility(
+
+        AnimatedVisibility(
             visible = seekFeedbackVisible,
             modifier = Modifier.align(Alignment.Center),
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(100))
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
-                Text(seekFeedbackText, color = Color.White, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(seekFeedbackText, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1038,11 +1043,11 @@ private fun GestureIndicatorOverlay(
     progress: Float,
     modifier: Modifier = Modifier
 ) {
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(150)),
-        exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+        enter = fadeIn(animationSpec = tween(100)),
+        exit = fadeOut(animationSpec = tween(150))
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1051,7 +1056,11 @@ private fun GestureIndicatorOverlay(
                 .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 28.dp, vertical = 20.dp)
         ) {
-            val icon = if (isVolume) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
+            val icon = if (isVolume) {
+                if (progress <= 0.01f) AppIcons.VolumeMute else AppIcons.VolumeUp
+            } else {
+                AppIcons.BrightnessHigh
+            }
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             Spacer(modifier = Modifier.height(14.dp))
             LinearProgressIndicator(
@@ -1065,7 +1074,7 @@ private fun GestureIndicatorOverlay(
             Text(
                 text = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
                 color = Color.White,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )
         }

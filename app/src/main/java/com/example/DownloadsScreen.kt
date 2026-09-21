@@ -8,11 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Downloading
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -176,7 +172,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Downloading, contentDescription = "Downloading", tint = Color.LightGray, modifier = Modifier.size(40.dp))
+                            Icon(AppIcons.Downloading, contentDescription = "Downloading", tint = Color.LightGray, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(download.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -225,7 +221,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 Text(statusText, color = statusColor, style = MaterialTheme.typography.bodySmall)
                             }
                             Row {
-                                val playPauseIcon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause
+                                val playPauseIcon = if (isPaused) AppIcons.PlayArrow else AppIcons.Pause
                                 val playPauseTint = if (isPaused) Color.White else Color.Gray
                                 
                                 IconButton(onClick = { 
@@ -260,7 +256,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                         downloadManager.remove(download.id)
                                     }
                                 }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Cancel", tint = Color.Gray)
+                                    Icon(AppIcons.Close, contentDescription = "Cancel", tint = Color.Gray)
                                 }
                             }
                         }
@@ -287,14 +283,14 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.Red, modifier = Modifier.size(40.dp))
+                            Icon(AppIcons.PlayArrow, contentDescription = "Play", tint = Color.Red, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(file.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
                                 Text("${(file.length() / (1024 * 1024))} MB", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { file.delete() }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
+                                Icon(AppIcons.Delete, contentDescription = "Delete", tint = Color.Gray)
                             }
                         }
                         HorizontalDivider(color = Color.DarkGray)
