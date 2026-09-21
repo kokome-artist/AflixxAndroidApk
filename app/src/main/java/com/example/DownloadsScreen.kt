@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -130,7 +128,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 title = { Text("Downloads", color = Color.White, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(AppIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
@@ -289,7 +287,10 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                 Text(file.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
                                 Text("${(file.length() / (1024 * 1024))} MB", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                             }
-                            IconButton(onClick = { file.delete() }) {
+                            IconButton(onClick = { 
+                                file.delete()
+                                files = files.filter { it != file }
+                            }) {
                                 Icon(AppIcons.Delete, contentDescription = "Delete", tint = Color.Gray)
                             }
                         }

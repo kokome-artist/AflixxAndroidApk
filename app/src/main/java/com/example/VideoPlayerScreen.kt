@@ -600,14 +600,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                         }
                     })
 
-                    setOnSystemUiVisibilityChangeListener {
-                        val window = (context as? Activity)?.window ?: (ctx as? Activity)?.window
-                        if (window != null) {
-                            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-                            insetsController.hide(WindowInsetsCompat.Type.systemBars())
-                        }
-                    }
-
                     // Style Subtitles with fixed drop shadow and Jost Bold typography
                     try {
                         val typeface = ResourcesCompat.getFont(context, R.font.jost_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
@@ -836,7 +828,29 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             inputStream?.copyTo(outputStream)
                             inputStream?.close()
                             outputStream.close()
-                            android.widget.Toast.makeText(context, "Subtitle loaded. Please restart video.", android.widget.Toast.LENGTH_SHORT).show()
+
+                            val mimeType = if (extension.lowercase() == "vtt") MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+                            val newSubConfig = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(file))
+                                .setMimeType(mimeType)
+                                .setLanguage("en")
+                                .setLabel(file.nameWithoutExtension)
+                                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                                .build()
+
+                            val currentMediaItem = exoPlayer.currentMediaItem
+                            if (currentMediaItem != null) {
+                                val existingConfigs = currentMediaItem.localConfiguration?.subtitleConfigurations ?: emptyList()
+                                val updatedMediaItem = currentMediaItem.buildUpon()
+                                    .setSubtitleConfigurations(existingConfigs + newSubConfig)
+                                    .build()
+                                val currentPos = exoPlayer.currentPosition
+                                val isPlaying = exoPlayer.isPlaying
+                                exoPlayer.setMediaItem(updatedMediaItem, currentPos)
+                                exoPlayer.playWhenReady = isPlaying
+                                exoPlayer.prepare()
+                            }
+
+                            android.widget.Toast.makeText(context, "Subtitle loaded: ${file.nameWithoutExtension}", android.widget.Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) {
                             android.widget.Toast.makeText(context, "Error loading subtitle: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
                         }

@@ -55,6 +55,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     
     DisposableEffect(context) {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
         val isInitiallyConnected = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
             val nw = connectivityManager.activeNetwork
             if (nw == null) false else {
@@ -188,8 +189,8 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                         setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                         
                         settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-                        settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        @Suppress("DEPRECATION")
                         settings.databaseEnabled = true
                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
