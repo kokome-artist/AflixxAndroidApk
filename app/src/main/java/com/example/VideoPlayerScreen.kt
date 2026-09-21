@@ -170,8 +170,66 @@ data class DetailedTrackInfo(
     val name: String,
     val language: String? = null,
     val codec: String? = null,
-    val detailTag: String? = null
+    val detailTag: String? = null,
+    val isExternal: Boolean = false
 )
+
+private val ISO_639_MAP = mapOf(
+    "en" to "English", "eng" to "English",
+    "hi" to "Hindi", "hin" to "Hindi",
+    "es" to "Spanish", "spa" to "Spanish",
+    "fr" to "French", "fra" to "French", "fre" to "French",
+    "de" to "German", "deu" to "German", "ger" to "German",
+    "ja" to "Japanese", "jpn" to "Japanese",
+    "ko" to "Korean", "kor" to "Korean",
+    "zh" to "Chinese", "zho" to "Chinese", "chi" to "Chinese",
+    "ru" to "Russian", "rus" to "Russian",
+    "it" to "Italian", "ita" to "Italian",
+    "pt" to "Portuguese", "por" to "Portuguese",
+    "ar" to "Arabic", "ara" to "Arabic",
+    "te" to "Telugu", "tel" to "Telugu",
+    "ta" to "Tamil", "tam" to "Tamil",
+    "bn" to "Bengali", "ben" to "Bengali",
+    "pa" to "Punjabi", "pan" to "Punjabi",
+    "mr" to "Marathi", "mar" to "Marathi",
+    "gu" to "Gujarati", "guj" to "Gujarati",
+    "ml" to "Malayalam", "mal" to "Malayalam",
+    "kn" to "Kannada", "kan" to "Kannada",
+    "id" to "Indonesian", "ind" to "Indonesian",
+    "th" to "Thai", "tha" to "Thai",
+    "vi" to "Vietnamese", "vie" to "Vietnamese",
+    "tr" to "Turkish", "tur" to "Turkish",
+    "pl" to "Polish", "pol" to "Polish",
+    "nl" to "Dutch", "nld" to "Dutch", "dut" to "Dutch",
+    "sv" to "Swedish", "swe" to "Swedish",
+    "und" to "Undetermined"
+)
+
+private fun resolveDisplayLanguage(langCode: String?, trackName: String): String {
+    if (!langCode.isNullOrBlank()) {
+        val lowerCode = langCode.trim().lowercase()
+        ISO_639_MAP[lowerCode]?.let { return it }
+        try {
+            val loc = Locale(lowerCode)
+            val disp = loc.getDisplayLanguage(Locale.ENGLISH)
+            if (disp.isNotBlank() && !disp.equals(lowerCode, ignoreCase = true)) {
+                return disp
+            }
+        } catch (_: Exception) {}
+    }
+
+    // Try detecting from trackName (e.g. "English [Original]", "Hindi (5.1)", "Track 1 - spa")
+    val nameLower = trackName.lowercase()
+    for ((code, name) in ISO_639_MAP) {
+        if (code != "und" && code.length >= 2) {
+            val pattern = Regex("""\b$name\b|\b$code\b""", RegexOption.IGNORE_CASE)
+            if (pattern.containsMatchIn(nameLower)) {
+                return name
+            }
+        }
+    }
+    return trackName.takeIf { it.isNotBlank() } ?: "Track"
+}
 
 fun extractDetailedTracks(mediaPlayer: MediaPlayer): Pair<List<DetailedTrackInfo>, List<DetailedTrackInfo>> {
     val subtitleList = mutableListOf<DetailedTrackInfo>()
@@ -187,17 +245,28 @@ fun extractDetailedTracks(mediaPlayer: MediaPlayer): Pair<List<DetailedTrackInfo
         } catch (_: Exception) {}
     }
 
-    // Process Subtitles
-    mediaPlayer.spuTracks?.forEach { spuDesc ->
+    val subtitleMediaTracks = mediaTracks.filterIsInstance<IMedia.SubtitleTrack>()
+    val audioMediaTracks = mediaTracks.filterIsInstance<IMedia.AudioTrack>()
+
+    // Process Subtitles (Simple yet effective: Language name + optional format badge or Ext badge)
+    mediaPlayer.spuTracks?.forEachIndexed { index, spuDesc ->
         if (spuDesc.id != -1) {
-            val matchedTrack = mediaTracks.firstOrNull { it.id == spuDesc.id } as? IMedia.SubtitleTrack
+            val matchedTrack = subtitleMediaTracks.firstOrNull { it.id == spuDesc.id }
+                ?: subtitleMediaTracks.getOrNull(index - 1)
             val langCode = matchedTrack?.language?.takeIf { it.isNotBlank() }
-            val langDisplay = langCode?.let {
-                try { Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() } ?: it.uppercase() } catch (_: Exception) { it.uppercase() }
+            val langDisplay = resolveDisplayLanguage(langCode, spuDesc.name)
+            
+            val rawCodec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
+            val codec = when (rawCodec) {
+                "SUBX", "SUBT", "TEXT" -> "TEXT"
+                "SRT", "SUBRIP" -> "SRT"
+                "SSA", "ASS" -> "ASS"
+                "VTT", "WEBVTT" -> "VTT"
+                "DVDS", "DVD_SUB" -> "DVD"
+                "PGS", "BD_PG" -> "PGS"
+                else -> rawCodec
             }
-            val codec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
-            val encoding = matchedTrack?.encoding?.takeIf { it.isNotBlank() }
-            val detailTag = listOfNotNull(codec, encoding).joinToString(" • ").takeIf { it.isNotBlank() }
+            val isExt = spuDesc.name.contains("user_sub", ignoreCase = true) || spuDesc.name.endsWith(".srt", ignoreCase = true) || spuDesc.name.endsWith(".vtt", ignoreCase = true)
 
             subtitleList.add(
                 DetailedTrackInfo(
@@ -205,32 +274,47 @@ fun extractDetailedTracks(mediaPlayer: MediaPlayer): Pair<List<DetailedTrackInfo
                     name = spuDesc.name,
                     language = langDisplay,
                     codec = codec,
-                    detailTag = detailTag
+                    detailTag = null,
+                    isExternal = isExt
                 )
             )
         }
     }
 
-    // Process Audio
-    mediaPlayer.audioTracks?.forEach { audioDesc ->
+    // Process Audio (Simple yet effective: Language name + Stereo / Mono / 5.1 / 7.1 channel type)
+    mediaPlayer.audioTracks?.forEachIndexed { index, audioDesc ->
         if (audioDesc.id != -1) {
-            val matchedTrack = mediaTracks.firstOrNull { it.id == audioDesc.id } as? IMedia.AudioTrack
+            val matchedTrack = audioMediaTracks.firstOrNull { it.id == audioDesc.id }
+                ?: audioMediaTracks.getOrNull(index)
             val langCode = matchedTrack?.language?.takeIf { it.isNotBlank() }
-            val langDisplay = langCode?.let {
-                try { Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() } ?: it.uppercase() } catch (_: Exception) { it.uppercase() }
+            val langDisplay = resolveDisplayLanguage(langCode, audioDesc.name)
+            
+            val rawCodec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
+            val codec = when (rawCodec) {
+                "MP4A" -> "AAC"
+                "A52", "AC-3" -> "AC3"
+                "EAC3" -> "E-AC3"
+                "DTS", "DTSHD" -> "DTS"
+                else -> rawCodec
             }
-            val codec = matchedTrack?.codec?.takeIf { it.isNotBlank() }?.uppercase()
-            val channels = matchedTrack?.channels?.takeIf { it > 0 }?.let {
+            val channelType = matchedTrack?.channels?.takeIf { it > 0 }?.let {
                 when (it) {
-                    1 -> "Mono (1.0)"
-                    2 -> "Stereo (2.0)"
+                    1 -> "Mono"
+                    2 -> "Stereo"
                     6 -> "5.1 Surround"
                     8 -> "7.1 Surround"
                     else -> "$it Ch"
                 }
+            } ?: run {
+                // Fallback detection from track name if codec details aren't in media header yet
+                val lower = audioDesc.name.lowercase()
+                when {
+                    lower.contains("5.1") -> "5.1 Surround"
+                    lower.contains("7.1") -> "7.1 Surround"
+                    lower.contains("mono") -> "Mono"
+                    else -> "Stereo"
+                }
             }
-            val sampleRate = matchedTrack?.rate?.takeIf { it > 0 }?.let { "${it / 1000} kHz" }
-            val detailTag = listOfNotNull(codec, channels, sampleRate).joinToString(" • ").takeIf { it.isNotBlank() }
 
             audioList.add(
                 DetailedTrackInfo(
@@ -238,7 +322,7 @@ fun extractDetailedTracks(mediaPlayer: MediaPlayer): Pair<List<DetailedTrackInfo
                     name = audioDesc.name,
                     language = langDisplay,
                     codec = codec,
-                    detailTag = detailTag
+                    detailTag = channelType
                 )
             )
         }
@@ -281,12 +365,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     val initialBrightness = remember { globalPrefs.getFloat("global_player_brightness", 0.5f).coerceIn(0.02f, 1.0f) }
     var currentBrightness by remember { mutableFloatStateOf(initialBrightness) }
 
-    // LibVLC instance with optimized options for smooth HEVC/H.265, H.264, VP9 and AV1 playback
+    // LibVLC instance with optimized options for ultra-smooth HEVC/H.265, H.264, VP9 and AV1 playback
     val libVLC = remember {
         val options = arrayListOf(
-            "--file-caching=2000",
+            "--file-caching=2500",
             "--network-caching=3000",
-            "--live-caching=1500",
+            "--live-caching=2000",
             "--drop-late-frames",
             "--skip-frames",
             "--clock-jitter=0",
@@ -410,8 +494,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         val media = Media(libVLC, Uri.parse(videoUrl)).apply {
             setHWDecoderEnabled(true, true) // Enable hardware acceleration with automatic software fallback for HEVC/H.265
             addOption(":network-caching=3000")
-            addOption(":file-caching=2000")
-            addOption(":live-caching=1500")
+            addOption(":file-caching=2500")
+            addOption(":live-caching=2000")
             addOption(":clock-jitter=0")
             addOption(":clock-synchro=0")
         }
@@ -815,19 +899,35 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             expanded = subtitleMenuExpanded,
                             onDismissRequest = { subtitleMenuExpanded = false },
                             modifier = Modifier
-                                .widthIn(min = 220.dp, max = 320.dp)
+                                .widthIn(min = 160.dp, max = 220.dp)
                                 .background(Color(0xFF1E1E1E))
                         ) {
+                            // Subtitles Header
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "SUBTITLES",
+                                    color = Color(0xFFAAAAAA),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+                            HorizontalDivider(color = Color(0xFF2C2C2C), thickness = 0.5.dp)
+
                             DropdownMenuItem(
                                 text = {
                                     Column {
-                                        Text("Turn Off", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                        Text("Disable subtitles", color = Color.Gray, fontSize = 11.sp)
+                                        Text("Off", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 trailingIcon = {
                                     if (currentSubtitleId == -1) {
-                                        Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(16.dp))
                                     }
                                 },
                                 onClick = {
@@ -840,49 +940,54 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 
                             availableSubtitles.forEach { track ->
                                 DropdownMenuItem(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                     text = {
-                                        Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                        Column(modifier = Modifier.padding(vertical = 1.dp)) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Text(
                                                     track.language ?: track.name,
                                                     color = Color.White,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 14.sp
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1
                                                 )
                                                 track.codec?.let { codecName ->
                                                     Surface(
                                                         color = Color(0xFF333333),
-                                                        shape = RoundedCornerShape(4.dp)
+                                                        shape = RoundedCornerShape(3.dp)
                                                     ) {
                                                         Text(
                                                             text = codecName,
                                                             color = Color(0xFFE0E0E0),
-                                                            fontSize = 9.sp,
+                                                            fontSize = 8.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                                                         )
                                                     }
                                                 }
-                                            }
-                                            val subDetails = listOfNotNull(
-                                                track.name.takeIf { it != track.language },
-                                                track.detailTag
-                                            ).distinct().joinToString(" • ")
-                                            if (subDetails.isNotBlank()) {
-                                                Text(
-                                                    text = subDetails,
-                                                    color = Color(0xFFAAAAAA),
-                                                    fontSize = 11.sp
-                                                )
+                                                if (track.isExternal) {
+                                                    Surface(
+                                                        color = Color(0xFF2E7D32),
+                                                        shape = RoundedCornerShape(3.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "EXT",
+                                                            color = Color.White,
+                                                            fontSize = 8.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     },
                                     trailingIcon = {
                                         if (currentSubtitleId == track.id) {
-                                            Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(16.dp))
                                         }
                                     },
                                     onClick = {
@@ -920,66 +1025,81 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                             expanded = audioMenuExpanded,
                             onDismissRequest = { audioMenuExpanded = false },
                             modifier = Modifier
-                                .widthIn(min = 220.dp, max = 320.dp)
+                                .widthIn(min = 160.dp, max = 220.dp)
                                 .background(Color(0xFF1E1E1E))
                         ) {
+                            // Audio Header
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "AUDIO TRACKS",
+                                    color = Color(0xFFAAAAAA),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+                            HorizontalDivider(color = Color(0xFF2C2C2C), thickness = 0.5.dp)
+
                             if (availableAudioTracks.isEmpty()) {
                                 DropdownMenuItem(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                     text = {
                                         Column {
-                                            Text("Default Audio", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                            Text("Stereo (2.0)", color = Color.Gray, fontSize = 11.sp)
+                                            Text("Default Audio", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                            Text("Stereo", color = Color.Gray, fontSize = 10.sp)
                                         }
                                     },
-                                    trailingIcon = { Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp)) },
+                                    trailingIcon = { Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(16.dp)) },
                                     onClick = { audioMenuExpanded = false }
                                 )
                             } else {
                                 availableAudioTracks.forEach { track ->
                                     DropdownMenuItem(
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         text = {
-                                            Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                            Column(modifier = Modifier.padding(vertical = 1.dp)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Text(
                                                         track.language ?: track.name,
                                                         color = Color.White,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 14.sp
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1
                                                     )
                                                     track.codec?.let { codecName ->
                                                         Surface(
                                                             color = Color(0xFF2E3D4F),
-                                                            shape = RoundedCornerShape(4.dp)
+                                                            shape = RoundedCornerShape(3.dp)
                                                         ) {
                                                             Text(
                                                                 text = codecName,
                                                                 color = Color(0xFF81D4FA),
-                                                                fontSize = 9.sp,
+                                                                fontSize = 8.sp,
                                                                 fontWeight = FontWeight.Bold,
-                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                                                             )
                                                         }
                                                     }
                                                 }
-                                                val audioDetails = listOfNotNull(
-                                                    track.name.takeIf { it != track.language },
-                                                    track.detailTag
-                                                ).distinct().joinToString(" • ")
-                                                if (audioDetails.isNotBlank()) {
+                                                track.detailTag?.let { detail ->
                                                     Text(
-                                                        text = audioDetails,
+                                                        text = detail,
                                                         color = Color(0xFFAAAAAA),
-                                                        fontSize = 11.sp
+                                                        fontSize = 10.sp
                                                     )
                                                 }
                                             }
                                         },
                                         trailingIcon = {
                                             if (currentAudioTrackId == track.id) {
-                                                Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Filled.Check, contentDescription = "Active", tint = Color(0xFFE50914), modifier = Modifier.size(16.dp))
                                             }
                                         },
                                         onClick = {
