@@ -26,6 +26,7 @@ class SafeRenderersFactory(
 
     init {
         setEnableDecoderFallback(true)
+        forceDisableMediaCodecAsynchronousQueueing()
         setMediaCodecSelector(customCodecSelector)
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_OFF)
     }
