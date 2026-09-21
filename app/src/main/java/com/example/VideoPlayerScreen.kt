@@ -37,17 +37,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -819,7 +819,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onNavigateBack) {
-                    Icon(AppIcons.Close, contentDescription = "Back", tint = Color.White)
+                    Icon(AppIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -847,12 +847,162 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     Icon(AppIcons.UploadFile, contentDescription = "Load Subtitle", tint = Color.White)
                 }
 
-                IconButton(onClick = { showSubtitleSheet = true }) {
-                    Icon(AppIcons.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                // Subtitles attached selector box
+                Box {
+                    IconButton(onClick = { showSubtitleSheet = true }) {
+                        Icon(AppIcons.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                    }
+
+                    DropdownMenu(
+                        expanded = showSubtitleSheet,
+                        onDismissRequest = { showSubtitleSheet = false },
+                        modifier = Modifier
+                            .background(Color(0xF0181818), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp))
+                            .widthIn(min = 200.dp, max = 260.dp)
+                            .heightIn(max = 280.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Text(
+                                "Subtitles",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            HorizontalDivider(color = Color(0xFF333333), modifier = Modifier.padding(vertical = 4.dp))
+
+                            LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
+                                item {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                globalPrefs.edit().putString("global_player_subtitle_lang", "off").apply()
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                    .build()
+                                                isSubtitleOff = true
+                                                showSubtitleSheet = false
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Turn Off", color = Color.White, fontSize = 13.sp)
+                                        if (isSubtitleOff) {
+                                            Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFF282828))
+                                }
+
+                                items(subtitleTracks) { track ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val chosenLang = track.group.mediaTrackGroup.getFormat(track.trackIndex).language?.takeIf { it != "und" && it.isNotEmpty() }
+                                                    ?: track.group.mediaTrackGroup.getFormat(track.trackIndex).label ?: "en"
+                                                globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
+
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                    .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
+                                                    .build()
+                                                isSubtitleOff = false
+                                                showSubtitleSheet = false
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(track.name, color = Color.White, fontSize = 13.sp)
+                                            if (track.desc.isNotEmpty()) {
+                                                Text(track.desc, color = Color.Gray, fontSize = 11.sp)
+                                            }
+                                        }
+                                        if (!isSubtitleOff && track.isSelected) {
+                                            Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFF282828))
+                                }
+                            }
+                        }
+                    }
                 }
 
-                IconButton(onClick = { showAudioSheet = true }) {
-                    Icon(AppIcons.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
+                // Audio Tracks attached selector box
+                Box {
+                    IconButton(onClick = { showAudioSheet = true }) {
+                        Icon(AppIcons.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
+                    }
+
+                    DropdownMenu(
+                        expanded = showAudioSheet,
+                        onDismissRequest = { showAudioSheet = false },
+                        modifier = Modifier
+                            .background(Color(0xF0181818), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp))
+                            .widthIn(min = 200.dp, max = 260.dp)
+                            .heightIn(max = 280.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Text(
+                                "Audio Tracks",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            HorizontalDivider(color = Color(0xFF333333), modifier = Modifier.padding(vertical = 4.dp))
+
+                            LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
+                                if (audioTracks.isEmpty()) {
+                                    item {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Default Audio", color = Color.White, fontSize = 13.sp)
+                                            Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                } else {
+                                    items(audioTracks) { track ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                        .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
+                                                        .build()
+                                                    showAudioSheet = false
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(track.name, color = Color.White, fontSize = 13.sp)
+                                                if (track.desc.isNotEmpty()) {
+                                                    Text(track.desc, color = Color.Gray, fontSize = 11.sp)
+                                                }
+                                            }
+                                            if (track.isSelected) {
+                                                Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        HorizontalDivider(color = Color(0xFF282828))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Aspect Ratio Toggle: Fixed Subtitles unaffected!
@@ -864,150 +1014,6 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
                 }) {
                     Icon(AppIcons.Fullscreen, contentDescription = "Aspect Ratio", tint = Color.White)
-                }
-            }
-        }
-
-        // Subtitle Selection Sheet
-        if (showSubtitleSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showSubtitleSheet = false },
-                containerColor = Color(0xFF1E1E1E),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                    Text(
-                        "Subtitles",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                    HorizontalDivider(color = Color.DarkGray)
-
-                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        globalPrefs.edit().putString("global_player_subtitle_lang", "off").apply()
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                            .build()
-                                        isSubtitleOff = true
-                                        showSubtitleSheet = false
-                                    }
-                                    .padding(vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Turn Off", color = Color.White, fontSize = 15.sp)
-                                if (isSubtitleOff) {
-                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFF2E2E2E))
-                        }
-
-                        items(subtitleTracks) { track ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val chosenLang = track.group.mediaTrackGroup.getFormat(track.trackIndex).language?.takeIf { it != "und" && it.isNotEmpty() }
-                                            ?: track.group.mediaTrackGroup.getFormat(track.trackIndex).label ?: "en"
-                                        globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
-
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                            .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
-                                            .build()
-                                        isSubtitleOff = false
-                                        showSubtitleSheet = false
-                                    }
-                                    .padding(vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(track.name, color = Color.White, fontSize = 15.sp)
-                                    if (track.desc.isNotEmpty()) {
-                                        Text(track.desc, color = Color.Gray, fontSize = 12.sp)
-                                    }
-                                }
-                                if (!isSubtitleOff && track.isSelected) {
-                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFF2E2E2E))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Audio Track Selection Sheet
-        if (showAudioSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showAudioSheet = false },
-                containerColor = Color(0xFF1E1E1E),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                    Text(
-                        "Audio Tracks",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                    HorizontalDivider(color = Color.DarkGray)
-
-                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                        if (audioTracks.isEmpty()) {
-                            item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Default Audio", color = Color.White, fontSize = 15.sp)
-                                    Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        } else {
-                            items(audioTracks) { track ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
-                                                .build()
-                                            showAudioSheet = false
-                                        }
-                                        .padding(vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(track.name, color = Color.White, fontSize = 15.sp)
-                                        if (track.desc.isNotEmpty()) {
-                                            Text(track.desc, color = Color.Gray, fontSize = 12.sp)
-                                        }
-                                    }
-                                    if (track.isSelected) {
-                                        Icon(AppIcons.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                HorizontalDivider(color = Color(0xFF2E2E2E))
-                            }
-                        }
-                    }
                 }
             }
         }
