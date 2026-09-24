@@ -87,28 +87,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
         WebCacheManager.performSmartCleanup(context)
     }
 
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    DisposableEffect(lifecycleOwner, isVisible) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (isVisible) {
-                when (event) {
-                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
-                        webViewRef?.onPause()
-                    }
-                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
-                        webViewRef?.onResume()
-                    }
-                    else -> {}
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
 
     DisposableEffect(context) {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -254,10 +233,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             offscreenPreRaster = true
                             textZoom = 100 // Prevent system accessibility font scaling from distorting web viewports
                             layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
-                            @Suppress("DEPRECATION")
-                            setRenderPriority(android.webkit.WebSettings.RenderPriority.HIGH)
                         }
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
 
                         val cookieManager = android.webkit.CookieManager.getInstance()
                         cookieManager.setAcceptCookie(true)

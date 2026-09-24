@@ -88,8 +88,8 @@ class MainActivity : ComponentActivity() {
 
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     // Always keep WebView in composition to prevent reloading,
-                    // with fixed status and navigation bar insets to prevent viewport oscillation on app resume.
-                    Box(modifier = Modifier.statusBarsPadding().navigationBarsPadding().fillMaxSize()) {
+                    // with fixed top status bar padding to ensure stable viewport dimensions on resume
+                    Box(modifier = Modifier.statusBarsPadding().fillMaxSize()) {
                         WebViewScreen(
                             isVisible = currentScreen == Screen.Web,
                             onPlayVideo = { url ->
