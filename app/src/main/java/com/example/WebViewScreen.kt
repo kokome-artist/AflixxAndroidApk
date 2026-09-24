@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
 
-private val BLOCKED_TRACKER_HOSTS = listOf(
+private val BLOCKED_TRACKER_HOSTS = setOf(
     "google-analytics.com",
     "googletagmanager.com",
     "doubleclick.net",

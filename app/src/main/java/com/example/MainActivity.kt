@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,7 +38,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppDownloadManager.init(applicationContext)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
+        )
         
         var initialVideoUrl: String? = null
         if (intent?.action == Intent.ACTION_VIEW) {
@@ -88,8 +92,8 @@ class MainActivity : ComponentActivity() {
 
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     // Always keep WebView in composition to prevent reloading,
-                    // with fixed top status bar padding to ensure stable viewport dimensions on resume
-                    Box(modifier = Modifier.statusBarsPadding().fillMaxSize()) {
+                    // with status bar and navigation bar padding so physical buttons rest on solid background
+                    Box(modifier = Modifier.statusBarsPadding().navigationBarsPadding().fillMaxSize()) {
                         WebViewScreen(
                             isVisible = currentScreen == Screen.Web,
                             onPlayVideo = { url ->
