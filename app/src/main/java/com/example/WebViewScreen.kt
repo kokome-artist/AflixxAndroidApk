@@ -82,6 +82,34 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     val context = LocalContext.current
     var isOffline by remember { mutableStateOf(false) }
     
+    // Sector 1: Smart web cache maintenance
+    LaunchedEffect(Unit) {
+        WebCacheManager.performSmartCleanup(context)
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(lifecycleOwner, isVisible) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (isVisible) {
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                        webViewRef?.onPause()
+                    }
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                        webViewRef?.onResume()
+                    }
+                    else -> {}
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     DisposableEffect(context) {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val isInitiallyConnected = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -106,7 +134,6 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
     val coroutineScope = rememberCoroutineScope()
     var hasError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var downloadConfirmUrl by remember { mutableStateOf<String?>(null) }
     
@@ -192,10 +219,8 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     view.visibility = if (isVisible) android.view.View.VISIBLE else android.view.View.GONE
                     if (isVisible) {
                         view.onResume()
-                        view.resumeTimers()
                     } else {
                         view.onPause()
-                        view.pauseTimers()
                     }
                 },
                 factory = { ctx ->
@@ -216,7 +241,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             domStorageEnabled = true
                             databaseEnabled = true
                             useWideViewPort = true
-                            loadWithOverviewMode = true
+                            loadWithOverviewMode = false // Set to false to avoid desktop-to-mobile viewport bounce on resume
                             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             mediaPlaybackRequiresUserGesture = false
@@ -227,6 +252,8 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             allowFileAccess = false
                             allowContentAccess = false
                             offscreenPreRaster = true
+                            textZoom = 100 // Prevent system accessibility font scaling from distorting web viewports
+                            layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
                             @Suppress("DEPRECATION")
                             setRenderPriority(android.webkit.WebSettings.RenderPriority.HIGH)
                         }
@@ -261,14 +288,14 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
                                 canGoBack = view?.canGoBack() == true
-                                // Enable smooth native momentum scrolling and remove click delays
+                                // Smooth native momentum scrolling without interfering with site viewport touch-actions
                                 view?.evaluateJavascript(
                                     """
                                     (function() {
                                         if (!document.getElementById('aflixx-fast-style')) {
                                             var s = document.createElement('style');
                                             s.id = 'aflixx-fast-style';
-                                            s.textContent = '* { -webkit-overflow-scrolling: touch !important; -webkit-tap-highlight-color: transparent !important; touch-action: manipulation !important; } html, body { overscroll-behavior: none !important; }';
+                                            s.textContent = 'html, body { -webkit-tap-highlight-color: transparent !important; }';
                                             document.head.appendChild(s);
                                         }
                                     })();

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -86,23 +88,18 @@ class MainActivity : ComponentActivity() {
 
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     // Always keep WebView in composition to prevent reloading,
-                    // but it will be visually underneath the other screens when they are active.
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = Color.Black
-                    ) { innerPadding ->
-                        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                            WebViewScreen(
-                                isVisible = currentScreen == Screen.Web,
-                                onPlayVideo = { url ->
-                                    videoUrl = url
-                                    currentScreen = Screen.Video
-                                },
-                                onOpenDownloads = {
-                                    currentScreen = Screen.Downloads
-                                }
-                            )
-                        }
+                    // with fixed status and navigation bar insets to prevent viewport oscillation on app resume.
+                    Box(modifier = Modifier.statusBarsPadding().navigationBarsPadding().fillMaxSize()) {
+                        WebViewScreen(
+                            isVisible = currentScreen == Screen.Web,
+                            onPlayVideo = { url ->
+                                videoUrl = url
+                                currentScreen = Screen.Video
+                            },
+                            onOpenDownloads = {
+                                currentScreen = Screen.Downloads
+                            }
+                        )
                     }
 
                     // Overlay Video Player with fast, smooth fade
