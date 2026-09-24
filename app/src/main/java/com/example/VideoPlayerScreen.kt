@@ -48,6 +48,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -271,8 +274,13 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 60000, 1000, 2000)
-            .setBackBuffer(60000, true)
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 10000,
+                /* maxBufferMs = */ 30000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1500
+            )
+            .setBackBuffer(15000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
             
@@ -779,12 +787,24 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     
                                     if (swipeIsVolumeState) {
                                         val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
+                                        val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
+                                        
+                                        // Direct internal gain control gives instant, butter-smooth audio fading with 0 lag
+                                        exoPlayer.volume = targetFraction
+
                                         val targetVolInt = Math.round(targetVolFloat)
                                         if (targetVolInt != lastAppliedVolume) {
-                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolInt, 0)
                                             lastAppliedVolume = targetVolInt
+                                            try {
+                                                // Suppress system sound effects & vibrations to prevent UI thread lock
+                                                audioManager.setStreamVolume(
+                                                    AudioManager.STREAM_MUSIC,
+                                                    targetVolInt,
+                                                    AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                                )
+                                            } catch (_: Exception) {}
                                         }
-                                        swipeProgressState = targetVolFloat / maxVolume.toFloat()
+                                        swipeProgressState = targetFraction
                                     } else {
                                         val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
                                         if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
@@ -808,6 +828,18 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     isGestureActive = false
                                     isSwipingState = false
                                     if (swipeIsVolumeState) {
+                                        if (lastAppliedVolume == 0) {
+                                            exoPlayer.volume = 0f
+                                        } else {
+                                            exoPlayer.volume = 1f
+                                        }
+                                        try {
+                                            audioManager.setStreamVolume(
+                                                AudioManager.STREAM_MUSIC,
+                                                lastAppliedVolume,
+                                                AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                            )
+                                        } catch (_: Exception) {}
                                         globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
                                     } else {
                                         if (lastAppliedBrightness != playerBrightness) {
@@ -1054,7 +1086,13 @@ private fun GestureIndicatorOverlay(
                 .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 28.dp, vertical = 20.dp)
         ) {
-            val icon = if (isVolume) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.BrightnessHigh
+            val icon = if (isVolume) {
+                if (progress <= 0.001f) Icons.AutoMirrored.Filled.VolumeOff
+                else if (progress < 0.5f) Icons.AutoMirrored.Filled.VolumeDown
+                else Icons.AutoMirrored.Filled.VolumeUp
+            } else {
+                Icons.Default.BrightnessHigh
+            }
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             Spacer(modifier = Modifier.height(14.dp))
             LinearProgressIndicator(

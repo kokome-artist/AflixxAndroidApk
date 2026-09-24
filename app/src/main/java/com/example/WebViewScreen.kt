@@ -220,7 +220,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             mediaPlaybackRequiresUserGesture = false
-                            userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
+                            userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36 AflixxApp/1.0"
                             setSupportZoom(false)
                             builtInZoomControls = false
                             displayZoomControls = false
@@ -237,6 +237,12 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                         cookieManager.setAcceptThirdPartyCookies(this, true)
 
                         addJavascriptInterface(object : Any() {
+                            @android.webkit.JavascriptInterface
+                            fun isApp(): Boolean = true
+
+                            @android.webkit.JavascriptInterface
+                            fun hasDownloads(): Boolean = true
+
                             @android.webkit.JavascriptInterface
                             fun openDownloads() {
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {

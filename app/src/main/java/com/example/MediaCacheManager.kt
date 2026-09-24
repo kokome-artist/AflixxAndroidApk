@@ -16,6 +16,10 @@ object MediaCacheManager {
     private var simpleCache: SimpleCache? = null
     private var databaseProvider: StandaloneDatabaseProvider? = null
 
+    // Strict 100MB cache limit to keep app ultra light-weight and smooth
+    private const val MAX_CACHE_SIZE_BYTES = 100L * 1024L * 1024L // 100 MB
+    private const val CACHE_FRAGMENT_SIZE = 2L * 1024L * 1024L // 2MB fragments for fast streaming
+
     @Synchronized
     fun getCache(context: Context): SimpleCache {
         if (simpleCache == null) {
@@ -23,12 +27,22 @@ object MediaCacheManager {
             if (!cacheDir.exists()) {
                 cacheDir.mkdirs()
             }
-            val evictor = LeastRecentlyUsedCacheEvictor(1024L * 1024L * 1024L) // 1GB cache pool
+            // Smart eviction: Least Recently Used (LRU) strictly capped at 100MB
+            val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_SIZE_BYTES)
             val dbProvider = StandaloneDatabaseProvider(context.applicationContext)
             databaseProvider = dbProvider
             simpleCache = SimpleCache(cacheDir, evictor, dbProvider)
+            
+            cleanStaleTempFiles(cacheDir)
         }
         return simpleCache!!
+    }
+
+    private fun cleanStaleTempFiles(cacheDir: File) {
+        try {
+            cacheDir.listFiles { file -> file.name.endsWith(".tmp") || file.name.endsWith(".v3.exo") && file.length() == 0L }
+                ?.forEach { it.delete() }
+        } catch (_: Exception) {}
     }
 
     fun createCacheDataSourceFactory(
@@ -42,7 +56,7 @@ object MediaCacheManager {
             .setCacheWriteDataSinkFactory(
                 CacheDataSink.Factory()
                     .setCache(cache)
-                    .setFragmentSize(CacheDataSink.DEFAULT_FRAGMENT_SIZE)
+                    .setFragmentSize(CACHE_FRAGMENT_SIZE)
             )
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
