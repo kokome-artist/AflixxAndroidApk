@@ -1,6 +1,95 @@
 package com.example
 
 import androidx.media3.common.Format
+import androidx.media3.common.Tracks
+import androidx.media3.common.C
+import java.util.Locale
+
+data class UiTrackItem(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val group: Tracks.Group,
+    val title: String,
+    val description: String,
+    val isSelected: Boolean,
+    val languageCode: String?
+)
+
+fun extractAudioTracks(tracks: Tracks): List<UiTrackItem> {
+    val result = mutableListOf<UiTrackItem>()
+    val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    var trackCount = 0
+    audioGroups.forEachIndexed { gIdx, group ->
+        for (i in 0 until group.length) {
+            trackCount++
+            val format = group.mediaTrackGroup.getFormat(i)
+            val isSelected = group.isTrackSelected(i)
+            val langCode = format.language
+            val name = if (!langCode.isNullOrEmpty() && langCode != "und" && langCode.length <= 5) {
+                try {
+                    Locale(langCode).displayLanguage.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                } catch (_: Exception) {
+                    "Audio $trackCount"
+                }
+            } else if (!format.label.isNullOrEmpty()) {
+                format.label!!
+            } else {
+                "Audio $trackCount"
+            }
+            val desc = getAudioTrackDescription(format)
+            result.add(
+                UiTrackItem(
+                    groupIndex = gIdx,
+                    trackIndex = i,
+                    group = group,
+                    title = name,
+                    description = desc,
+                    isSelected = isSelected,
+                    languageCode = langCode
+                )
+            )
+        }
+    }
+    return result
+}
+
+fun extractSubtitleTracks(tracks: Tracks): List<UiTrackItem> {
+    val result = mutableListOf<UiTrackItem>()
+    val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    var trackCount = 0
+    textGroups.forEachIndexed { gIdx, group ->
+        for (i in 0 until group.length) {
+            trackCount++
+            val format = group.mediaTrackGroup.getFormat(i)
+            val isSelected = group.isTrackSelected(i)
+            val langCode = format.language
+            val name = if (!langCode.isNullOrEmpty() && langCode != "und" && langCode.length <= 5) {
+                try {
+                    Locale(langCode).displayLanguage.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                } catch (_: Exception) {
+                    "Subtitle $trackCount"
+                }
+            } else if (!format.label.isNullOrEmpty()) {
+                format.label!!
+            } else {
+                "Subtitle $trackCount"
+            }
+            val desc = getSubtitleTrackDescription(format)
+            result.add(
+                UiTrackItem(
+                    groupIndex = gIdx,
+                    trackIndex = i,
+                    group = group,
+                    title = name,
+                    description = desc,
+                    isSelected = isSelected,
+                    languageCode = langCode
+                )
+            )
+        }
+    }
+    return result
+}
 
 fun getAudioTrackDescription(format: Format): String {
     val details = mutableListOf<String>()
