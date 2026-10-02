@@ -156,7 +156,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     "You're Offline", 
                     color = Color.White,
                     fontFamily = com.example.ui.theme.jostFontFamily,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
                     fontSize = 24.sp
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -164,7 +164,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     "Check your connection and try again.", 
                     color = Color.LightGray,
                     fontFamily = com.example.ui.theme.jostFontFamily,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                     fontSize = 14.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
@@ -180,7 +180,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Retry Connection", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("Retry Connection", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
@@ -189,7 +189,7 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Open Downloads", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("Open Downloads", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
                 }
             }
         }
@@ -518,8 +518,8 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { downloadConfirmUrl = null },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            title = { Text("Confirm Download", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
-            text = { Text("Do you want to download ${downloadConfirmName}?$sizeText", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+            title = { Text("Confirm Download", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Black) },
+            text = { Text("Do you want to download ${downloadConfirmName}?$sizeText", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold) },
             confirmButton = {
                 Button(onClick = {
                     val url = downloadConfirmUrl!!
@@ -530,12 +530,12 @@ fun WebViewScreen(isVisible: Boolean, onPlayVideo: (String) -> Unit, onOpenDownl
                     AppDownloadManager.enqueueDownload(context, url, fileName, fileSize)
                     android.widget.Toast.makeText(context, "Download started: $fileName", android.widget.Toast.LENGTH_SHORT).show()
                 }, colors = ButtonDefaults.buttonColors(containerColor = RedPrimary), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
-                    Text("Download", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("Download", color = Color.White, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { downloadConfirmUrl = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
-                    Text("Cancel", color = Color.Gray, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("Cancel", color = Color.Gray, fontFamily = com.example.ui.theme.jostFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
                 }
             },
             containerColor = Color.Black,

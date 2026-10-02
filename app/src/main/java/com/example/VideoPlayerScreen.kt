@@ -205,6 +205,13 @@ enum class GestureType {
     Volume, Brightness
 }
 
+class GestureOverlayState {
+    var visible by mutableStateOf(false)
+    var type by mutableStateOf(GestureType.Volume)
+    var percent by mutableIntStateOf(0)
+    var fraction by mutableFloatStateOf(0f)
+}
+
 @kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
@@ -218,11 +225,8 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     var isControllerVisible by remember { mutableStateOf(true) }
     var resizeModeState by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     
-    // Smooth gesture overlay states (isolated to prevent recomposition storms)
-    var isGestureOverlayVisible by remember { mutableStateOf(false) }
-    var gestureType by remember { mutableStateOf(GestureType.Volume) }
-    var gesturePercent by remember { mutableIntStateOf(0) }
-    var gestureFraction by remember { mutableFloatStateOf(0f) }
+    // Fully isolated gesture overlay state (zero parent recompositions during touch drags)
+    val gestureOverlayState = remember { GestureOverlayState() }
     
     var playerBrightness by remember { mutableFloatStateOf(initialBrightness) }
     
@@ -721,81 +725,85 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 
                                 if (!isGestureActive && !gestureDirectionLocked) {
                                     if (absDy > touchSlop && absDy > absDx * 1.2f) {
-                                        isGestureActive = true
-                                        gestureDirectionLocked = true
-                                        tapCount = 0
-                                        val isVolume = touchStartX > view.width / 2f
-                                        gestureType = if (isVolume) GestureType.Volume else GestureType.Brightness
-                                        gestureAnchorY = event.y
-                                        isGestureOverlayVisible = true
-                                        hideController()
-                                    } else if (absDx > touchSlop) {
-                                        gestureDirectionLocked = true
-                                    }
-                                }
-                                
-                                if (isGestureActive) {
-                                    val deltaY = -(event.y - gestureAnchorY)
-                                    val screenHeight = view.height.coerceAtLeast(1)
-                                    val deltaFraction = deltaY / (screenHeight * 0.75f)
-                                    
-                                    if (gestureType == GestureType.Volume) {
-                                        val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
-                                        val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
-                                        val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
-                                        
-                                        if (targetVolInt != lastAppliedVolume) {
-                                            lastAppliedVolume = targetVolInt
-                                            try {
-                                                audioManager.setStreamVolume(
-                                                    AudioManager.STREAM_MUSIC,
-                                                    targetVolInt,
-                                                    AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
-                                                )
-                                            } catch (_: Exception) {}
-                                        }
-                                        
-                                        val pct = (targetFraction * 100).toInt()
-                                        if (pct != gesturePercent) {
-                                            gesturePercent = pct
-                                            gestureFraction = targetFraction
-                                        }
-                                    } else {
-                                        val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
-                                        if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
-                                            lastAppliedBrightness = targetBrightness
-                                            playerBrightness = targetBrightness
-                                            activity?.window?.let { window ->
-                                                val lp = window.attributes
-                                                lp.screenBrightness = targetBrightness
-                                                window.attributes = lp
-                                            }
-                                        }
-                                        
-                                        val pct = (targetBrightness * 100).toInt()
-                                        if (pct != gesturePercent) {
-                                            gesturePercent = pct
-                                            gestureFraction = targetBrightness
-                                        }
-                                    }
-                                    true
-                                } else {
-                                    false
-                                }
+                                         isGestureActive = true
+                                         gestureDirectionLocked = true
+                                         tapCount = 0
+                                         val isVolume = touchStartX > view.width / 2f
+                                         gestureOverlayState.type = if (isVolume) GestureType.Volume else GestureType.Brightness
+                                         gestureAnchorY = event.y
+                                         gestureOverlayState.visible = true
+                                         hideController()
+                                     } else if (absDx > touchSlop) {
+                                         gestureDirectionLocked = true
+                                     }
+                                 }
+                                 
+                                 if (isGestureActive) {
+                                     val deltaY = -(event.y - gestureAnchorY)
+                                     val screenHeight = view.height.coerceAtLeast(1)
+                                     val deltaFraction = deltaY / (screenHeight * 0.75f)
+                                     
+                                     if (gestureOverlayState.type == GestureType.Volume) {
+                                         val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
+                                         val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
+                                         val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
+                                         
+                                         if (targetVolInt != lastAppliedVolume) {
+                                             lastAppliedVolume = targetVolInt
+                                             scope.launch(Dispatchers.Default) {
+                                                 try {
+                                                     audioManager.setStreamVolume(
+                                                         AudioManager.STREAM_MUSIC,
+                                                         targetVolInt,
+                                                         AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                                     )
+                                                 } catch (_: Exception) {}
+                                             }
+                                         }
+                                         
+                                         val pct = (targetFraction * 100).toInt()
+                                         if (pct != gestureOverlayState.percent) {
+                                             gestureOverlayState.percent = pct
+                                             gestureOverlayState.fraction = targetFraction
+                                         }
+                                     } else {
+                                         val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
+                                         if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
+                                             lastAppliedBrightness = targetBrightness
+                                             playerBrightness = targetBrightness
+                                             activity?.window?.let { window ->
+                                                 val lp = window.attributes
+                                                 lp.screenBrightness = targetBrightness
+                                                 window.attributes = lp
+                                             }
+                                         }
+                                         
+                                         val pct = (targetBrightness * 100).toInt()
+                                         if (pct != gestureOverlayState.percent) {
+                                             gestureOverlayState.percent = pct
+                                             gestureOverlayState.fraction = targetBrightness
+                                         }
+                                     }
+                                     true
+                                 } else {
+                                     false
+                                 }
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                                 if (isGestureActive) {
                                     isGestureActive = false
-                                    isGestureOverlayVisible = false
-                                    if (gestureType == GestureType.Volume) {
-                                        try {
-                                            audioManager.setStreamVolume(
-                                                AudioManager.STREAM_MUSIC,
-                                                lastAppliedVolume,
-                                                AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
-                                            )
-                                        } catch (_: Exception) {}
-                                        globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
+                                    gestureOverlayState.visible = false
+                                    if (gestureOverlayState.type == GestureType.Volume) {
+                                        scope.launch(Dispatchers.Default) {
+                                            try {
+                                                audioManager.setStreamVolume(
+                                                    AudioManager.STREAM_MUSIC,
+                                                    lastAppliedVolume,
+                                                    AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                                )
+                                            } catch (_: Exception) {}
+                                            globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
+                                        }
                                     } else {
                                         if (lastAppliedBrightness != playerBrightness) {
                                             activity?.window?.let { window ->
@@ -885,12 +893,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             )
         }
         
-        // Fast, Butter-Smooth Gesture Overlay HUD
+        // Fast, Butter-Smooth Gesture Overlay HUD (Isolated state)
         GestureIndicatorOverlay(
-            visible = isGestureOverlayVisible,
-            type = gestureType,
-            percent = gesturePercent,
-            fraction = gestureFraction,
+            state = gestureOverlayState,
             modifier = Modifier.align(Alignment.Center)
         )
         
@@ -909,8 +914,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                 Text(
                     text = seekFeedbackText,
                     color = Color.White,
+                    fontFamily = com.example.ui.theme.jostFontFamily,
                     fontSize = 24.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black
                 )
             }
         }
@@ -1056,17 +1062,14 @@ private fun PlayerTopBar(
 
 @Composable
 private fun GestureIndicatorOverlay(
-    visible: Boolean,
-    type: GestureType,
-    percent: Int,
-    fraction: Float,
+    state: GestureOverlayState,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
-        visible = visible,
+        visible = state.visible,
         modifier = modifier,
-        enter = fadeIn(animationSpec = tween(100)),
-        exit = fadeOut(animationSpec = tween(150))
+        enter = fadeIn(animationSpec = tween(80)),
+        exit = fadeOut(animationSpec = tween(120))
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1075,9 +1078,9 @@ private fun GestureIndicatorOverlay(
                 .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 28.dp, vertical = 20.dp)
         ) {
-            val icon = if (type == GestureType.Volume) {
-                if (percent <= 0) Icons.AutoMirrored.Filled.VolumeOff
-                else if (percent < 50) Icons.AutoMirrored.Filled.VolumeDown
+            val icon = if (state.type == GestureType.Volume) {
+                if (state.percent <= 0) Icons.AutoMirrored.Filled.VolumeOff
+                else if (state.percent < 50) Icons.AutoMirrored.Filled.VolumeDown
                 else Icons.AutoMirrored.Filled.VolumeUp
             } else {
                 Icons.Default.BrightnessHigh
@@ -1085,7 +1088,7 @@ private fun GestureIndicatorOverlay(
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             Spacer(modifier = Modifier.height(14.dp))
             LinearProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
+                progress = { state.fraction.coerceIn(0f, 1f) },
                 color = Color.White,
                 trackColor = Color.White.copy(alpha = 0.25f),
                 modifier = Modifier.width(130.dp).height(6.dp),
@@ -1093,10 +1096,11 @@ private fun GestureIndicatorOverlay(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "$percent%",
+                text = "${state.percent}%",
                 color = Color.White,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                fontSize = 15.sp
+                fontFamily = com.example.ui.theme.jostFontFamily,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                fontSize = 16.sp
             )
         }
     }
