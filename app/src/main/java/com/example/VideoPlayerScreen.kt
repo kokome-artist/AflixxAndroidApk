@@ -742,23 +742,17 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     if (gestureType == GestureType.Volume) {
                                         val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
                                         val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
+                                        val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
                                         
-                                        // Instant 0ms latency internal software gain (no lag, no glitch)
-                                        exoPlayer.volume = targetFraction
-                                        
-                                        val targetVolInt = Math.round(targetVolFloat)
                                         if (targetVolInt != lastAppliedVolume) {
                                             lastAppliedVolume = targetVolInt
-                                            // Asynchronously sync system stream volume without blocking UI thread
-                                            scope.launch(Dispatchers.Default) {
-                                                try {
-                                                    audioManager.setStreamVolume(
-                                                        AudioManager.STREAM_MUSIC,
-                                                        targetVolInt,
-                                                        AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
-                                                    )
-                                                } catch (_: Exception) {}
-                                            }
+                                            try {
+                                                audioManager.setStreamVolume(
+                                                    AudioManager.STREAM_MUSIC,
+                                                    targetVolInt,
+                                                    AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                                )
+                                            } catch (_: Exception) {}
                                         }
                                         
                                         val pct = (targetFraction * 100).toInt()
@@ -794,21 +788,14 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                     isGestureActive = false
                                     isGestureOverlayVisible = false
                                     if (gestureType == GestureType.Volume) {
-                                        if (lastAppliedVolume == 0) {
-                                            exoPlayer.volume = 0f
-                                        } else {
-                                            exoPlayer.volume = 1f
-                                        }
-                                        scope.launch(Dispatchers.Default) {
-                                            try {
-                                                audioManager.setStreamVolume(
-                                                    AudioManager.STREAM_MUSIC,
-                                                    lastAppliedVolume,
-                                                    AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
-                                                )
-                                            } catch (_: Exception) {}
-                                            globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
-                                        }
+                                        try {
+                                            audioManager.setStreamVolume(
+                                                AudioManager.STREAM_MUSIC,
+                                                lastAppliedVolume,
+                                                AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                            )
+                                        } catch (_: Exception) {}
+                                        globalPrefs.edit().putInt("global_player_volume", lastAppliedVolume).apply()
                                     } else {
                                         if (lastAppliedBrightness != playerBrightness) {
                                             activity?.window?.let { window ->
