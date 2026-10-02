@@ -25,6 +25,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
 
+import com.example.ui.theme.jostFontFamily
+
 data class ActiveDownload(
     val id: Long,
     val title: String,
@@ -131,7 +133,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Downloads", color = Color.White, fontWeight = FontWeight.Bold) },
+                title = { Text("Downloads", color = Color.White, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -144,14 +146,14 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
     ) { padding ->
         if (files.isEmpty() && mergedDownloads.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No downloaded videos yet.", color = Color.Gray, fontWeight = FontWeight.Bold)
+                Text("No downloaded videos yet.", color = Color.Gray, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold)
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 // Active Downloads Section
                 if (mergedDownloads.isNotEmpty()) {
                     item {
-                        Text("Downloading...", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
+                        Text("Downloading...", color = Color.Gray, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
                     items(mergedDownloads, key = { "${it.isAppDownload}_${it.id}" }) { download ->
                         val isPaused = if (download.isAppDownload) {
@@ -179,7 +181,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                             Icon(Icons.Default.Downloading, contentDescription = "Downloading", tint = Color.LightGray, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(download.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(download.title, color = Color.White, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 LinearProgressIndicator(
                                     progress = { download.progress },
@@ -222,7 +224,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                                     }
                                 }
                                 val statusColor = if (isFailed) Color.Red else Color.Gray
-                                Text(statusText, color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                Text(statusText, color = statusColor, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                             }
                             Row {
                                 val playPauseIcon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause
@@ -271,7 +273,7 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                 // Completed Downloads Section
                 if (files.isNotEmpty()) {
                     item {
-                        Text("Completed", color = Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
+                        Text("Completed", color = Color.Gray, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
                     }
                     items(files, key = { it.absolutePath }) { file ->
                         Row(
@@ -290,8 +292,8 @@ fun DownloadsScreen(onPlayVideo: (String) -> Unit, onBack: () -> Unit) {
                             Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.Red, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(file.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
-                                Text("${(file.length() / (1024 * 1024))} MB", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                Text(file.name, color = Color.White, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, maxLines = 2)
+                                Text("${(file.length() / (1024 * 1024))} MB", color = Color.Gray, fontFamily = jostFontFamily, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { file.delete() }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
