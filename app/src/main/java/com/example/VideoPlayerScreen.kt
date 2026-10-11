@@ -272,12 +272,12 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 8000,
-                /* maxBufferMs = */ 25000,
+                /* minBufferMs = */ 15000,
+                /* maxBufferMs = */ 50000,
                 /* bufferForPlaybackMs = */ 500,
                 /* bufferForPlaybackAfterRebufferMs = */ 1000
             )
-            .setBackBuffer(15000, true)
+            .setBackBuffer(20000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
             
