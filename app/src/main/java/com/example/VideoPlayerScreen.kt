@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -98,6 +99,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -233,11 +236,31 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
+    // Subtitle & Audio tracks menu states (prevents auto-hiding while choosing tracks)
+    var isSubtitleMenuOpen by remember { mutableStateOf(false) }
+    var isAudioMenuOpen by remember { mutableStateOf(false) }
+    val isAnyMenuOpen = isSubtitleMenuOpen || isAudioMenuOpen
+
+    var playerViewRef by remember { mutableStateOf<com.example.MyPlayerView?>(null) }
+
+    LaunchedEffect(isAnyMenuOpen) {
+        playerViewRef?.let { pView ->
+            if (isAnyMenuOpen) {
+                pView.controllerShowTimeoutMs = 0
+                pView.showController()
+            } else {
+                pView.controllerShowTimeoutMs = 3000
+                pView.showController()
+            }
+        }
+    }
+
     // Double tap seeking feedback
     var seekFeedbackText by remember { mutableStateOf("") }
     var seekFeedbackVisible by remember { mutableStateOf(false) }
+    var seekFeedbackTrigger by remember { mutableIntStateOf(0) }
     
-    LaunchedEffect(seekFeedbackVisible) {
+    LaunchedEffect(seekFeedbackTrigger) {
         if (seekFeedbackVisible) {
             kotlinx.coroutines.delay(650)
             seekFeedbackVisible = false
@@ -580,6 +603,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 val view = android.view.LayoutInflater.from(ctx).inflate(R.layout.custom_player_view, null) as com.example.MyPlayerView
+                playerViewRef = view
                 view.apply {
                     findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.let { bottomBar ->
                         val gd = android.graphics.drawable.GradientDrawable(
@@ -599,13 +623,18 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     setShowPreviousButton(false)
                     setShowFastForwardButton(true)
                     setShowRewindButton(true)
-                    controllerAutoShow = true
-                    controllerShowTimeoutMs = 3000
+                    controllerAutoShow = false
+                    controllerShowTimeoutMs = if (isAnyMenuOpen) 0 else 3000
                     try { javaClass.getMethod("setControllerAnimationEnabled", Boolean::class.javaPrimitiveType).invoke(this, false) } catch (_: Exception) {}
                     
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                        isControllerVisible = visibility == View.VISIBLE
-                        findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
+                        if (isAnyMenuOpen) {
+                            isControllerVisible = true
+                            findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.VISIBLE
+                        } else {
+                            isControllerVisible = visibility == View.VISIBLE
+                            findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
+                        }
                     })
                     
                     setOnSystemUiVisibilityChangeListener {
@@ -674,8 +703,14 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     var gestureDirectionLocked = false
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
                     
+                    var singleTapJob: Job? = null
                     var lastTapTime = 0L
+                    var lastTapX = 0f
+                    var lastTapY = 0f
                     var tapCount = 0
+                    var lastSeekTime = 0L
+                    var accumulatedSeekSeconds = 0
+                    var isLastSeekRightSide = true
                     
                     setOnTouchListener { view, event ->
                         when (event.action) {
@@ -691,31 +726,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 lastAppliedBrightness = baseBrightness
                                 baseVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                                 lastAppliedVolume = Math.round(baseVolume)
-                                
-                                val currentTime = System.currentTimeMillis()
-                                if (currentTime - lastTapTime < 280) {
-                                    tapCount++
-                                    if (tapCount == 2) {
-                                        val isRightSide = event.x > view.width / 2f
-                                        val seekPosition = if (isRightSide) {
-                                            (exoPlayer.currentPosition + 10000).coerceAtMost(exoPlayer.duration)
-                                        } else {
-                                            (exoPlayer.currentPosition - 10000).coerceAtLeast(0)
-                                        }
-                                        exoPlayer.seekTo(seekPosition)
-                                        
-                                        seekFeedbackText = if (isRightSide) "+10s" else "-10s"
-                                        seekFeedbackVisible = true
-                                        
-                                        hideController()
-                                        tapCount = 0
-                                        return@setOnTouchListener true
-                                    }
-                                } else {
-                                    tapCount = 1
-                                }
-                                lastTapTime = currentTime
-                                false
+                                true
                             }
                             MotionEvent.ACTION_MOVE -> {
                                 val dx = event.x - touchStartX
@@ -725,69 +736,76 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                 
                                 if (!isGestureActive && !gestureDirectionLocked) {
                                     if (absDy > touchSlop && absDy > absDx * 1.2f) {
-                                         isGestureActive = true
-                                         gestureDirectionLocked = true
-                                         tapCount = 0
-                                         val isVolume = touchStartX > view.width / 2f
-                                         gestureOverlayState.type = if (isVolume) GestureType.Volume else GestureType.Brightness
-                                         gestureAnchorY = event.y
-                                         gestureOverlayState.visible = true
-                                         hideController()
-                                     } else if (absDx > touchSlop) {
-                                         gestureDirectionLocked = true
-                                     }
-                                 }
-                                 
-                                 if (isGestureActive) {
-                                     val deltaY = -(event.y - gestureAnchorY)
-                                     val screenHeight = view.height.coerceAtLeast(1)
-                                     val deltaFraction = deltaY / (screenHeight * 0.75f)
-                                     
-                                     if (gestureOverlayState.type == GestureType.Volume) {
-                                         val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
-                                         val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
-                                         val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
-                                         
-                                         if (targetVolInt != lastAppliedVolume) {
-                                             lastAppliedVolume = targetVolInt
-                                             scope.launch(Dispatchers.Default) {
-                                                 try {
-                                                     audioManager.setStreamVolume(
-                                                         AudioManager.STREAM_MUSIC,
-                                                         targetVolInt,
-                                                         AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
-                                                     )
-                                                 } catch (_: Exception) {}
-                                             }
-                                         }
-                                         
-                                         val pct = (targetFraction * 100).toInt()
-                                         if (pct != gestureOverlayState.percent) {
-                                             gestureOverlayState.percent = pct
-                                             gestureOverlayState.fraction = targetFraction
-                                         }
-                                     } else {
-                                         val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
-                                         if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
-                                             lastAppliedBrightness = targetBrightness
-                                             playerBrightness = targetBrightness
-                                             activity?.window?.let { window ->
-                                                 val lp = window.attributes
-                                                 lp.screenBrightness = targetBrightness
-                                                 window.attributes = lp
-                                             }
-                                         }
-                                         
-                                         val pct = (targetBrightness * 100).toInt()
-                                         if (pct != gestureOverlayState.percent) {
-                                             gestureOverlayState.percent = pct
-                                             gestureOverlayState.fraction = targetBrightness
-                                         }
-                                     }
-                                     true
-                                 } else {
-                                     false
-                                 }
+                                        isGestureActive = true
+                                        gestureDirectionLocked = true
+                                        singleTapJob?.cancel()
+                                        singleTapJob = null
+                                        tapCount = 0
+                                        lastSeekTime = 0L
+                                        val isVolume = touchStartX > view.width / 2f
+                                        gestureOverlayState.type = if (isVolume) GestureType.Volume else GestureType.Brightness
+                                        gestureAnchorY = event.y
+                                        gestureOverlayState.visible = true
+                                        hideController()
+                                    } else if (absDx > touchSlop) {
+                                        gestureDirectionLocked = true
+                                        singleTapJob?.cancel()
+                                        singleTapJob = null
+                                        tapCount = 0
+                                        lastSeekTime = 0L
+                                    }
+                                }
+                                
+                                if (isGestureActive) {
+                                    val deltaY = -(event.y - gestureAnchorY)
+                                    val screenHeight = view.height.coerceAtLeast(1)
+                                    val deltaFraction = deltaY / (screenHeight * 0.75f)
+                                    
+                                    if (gestureOverlayState.type == GestureType.Volume) {
+                                        val targetVolFloat = (baseVolume + deltaFraction * maxVolume).coerceIn(0f, maxVolume.toFloat())
+                                        val targetFraction = (targetVolFloat / maxVolume.toFloat()).coerceIn(0f, 1f)
+                                        val targetVolInt = Math.round(targetVolFloat).coerceIn(0, maxVolume)
+                                        
+                                        if (targetVolInt != lastAppliedVolume) {
+                                            lastAppliedVolume = targetVolInt
+                                            scope.launch(Dispatchers.Default) {
+                                                try {
+                                                    audioManager.setStreamVolume(
+                                                        AudioManager.STREAM_MUSIC,
+                                                        targetVolInt,
+                                                        AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
+                                                    )
+                                                } catch (_: Exception) {}
+                                            }
+                                        }
+                                        
+                                        val pct = (targetFraction * 100).toInt()
+                                        if (pct != gestureOverlayState.percent) {
+                                            gestureOverlayState.percent = pct
+                                            gestureOverlayState.fraction = targetFraction
+                                        }
+                                    } else {
+                                        val targetBrightness = (baseBrightness + deltaFraction).coerceIn(0.01f, 1.0f)
+                                        if (Math.abs(targetBrightness - lastAppliedBrightness) >= 0.01f) {
+                                            lastAppliedBrightness = targetBrightness
+                                            playerBrightness = targetBrightness
+                                            activity?.window?.let { window ->
+                                                val lp = window.attributes
+                                                lp.screenBrightness = targetBrightness
+                                                window.attributes = lp
+                                            }
+                                        }
+                                        
+                                        val pct = (targetBrightness * 100).toInt()
+                                        if (pct != gestureOverlayState.percent) {
+                                            gestureOverlayState.percent = pct
+                                            gestureOverlayState.fraction = targetBrightness
+                                        }
+                                    }
+                                    true
+                                } else {
+                                    true
+                                }
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                                 if (isGestureActive) {
@@ -815,8 +833,93 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                                         globalPrefs.edit().putFloat("global_player_brightness", playerBrightness).apply()
                                     }
                                     true
+                                } else if (!gestureDirectionLocked && event.action == MotionEvent.ACTION_UP) {
+                                    val now = SystemClock.uptimeMillis()
+                                    val isRightSide = touchStartX > view.width / 2f
+                                    
+                                    if (isAnyMenuOpen) {
+                                        isSubtitleMenuOpen = false
+                                        isAudioMenuOpen = false
+                                        singleTapJob?.cancel()
+                                        singleTapJob = null
+                                        tapCount = 0
+                                        lastTapTime = 0L
+                                        lastSeekTime = 0L
+                                        return@setOnTouchListener true
+                                    }
+                                    
+                                    val isWithinSeekChain = (now - lastSeekTime < 650L) && (isRightSide == isLastSeekRightSide)
+                                    
+                                    if (isWithinSeekChain) {
+                                        singleTapJob?.cancel()
+                                        singleTapJob = null
+                                        tapCount = 0
+                                        lastSeekTime = now
+                                        
+                                        accumulatedSeekSeconds += 10
+                                        val seekDelta = if (isRightSide) 10000L else -10000L
+                                        val newPos = if (isRightSide) {
+                                            (exoPlayer.currentPosition + seekDelta).coerceAtMost(exoPlayer.duration)
+                                        } else {
+                                            (exoPlayer.currentPosition + seekDelta).coerceAtLeast(0L)
+                                        }
+                                        exoPlayer.seekTo(newPos)
+                                        
+                                        seekFeedbackText = if (isRightSide) "+${accumulatedSeekSeconds}s" else "-${accumulatedSeekSeconds}s"
+                                        seekFeedbackVisible = true
+                                        seekFeedbackTrigger++
+                                        
+                                        hideController()
+                                    } else {
+                                        val isWithinDoubleTapInterval = (now - lastTapTime < 280L) &&
+                                            (Math.abs(touchStartX - lastTapX) < touchSlop * 3f) &&
+                                            (Math.abs(touchStartY - lastTapY) < touchSlop * 3f)
+                                        
+                                        if (isWithinDoubleTapInterval) {
+                                            singleTapJob?.cancel()
+                                            singleTapJob = null
+                                            tapCount = 0
+                                            lastTapTime = 0L
+                                            
+                                            lastSeekTime = now
+                                            isLastSeekRightSide = isRightSide
+                                            accumulatedSeekSeconds = 10
+                                            
+                                            val seekDelta = if (isRightSide) 10000L else -10000L
+                                            val newPos = if (isRightSide) {
+                                                (exoPlayer.currentPosition + seekDelta).coerceAtMost(exoPlayer.duration)
+                                            } else {
+                                                (exoPlayer.currentPosition + seekDelta).coerceAtLeast(0L)
+                                            }
+                                            exoPlayer.seekTo(newPos)
+                                            
+                                            seekFeedbackText = if (isRightSide) "+10s" else "-10s"
+                                            seekFeedbackVisible = true
+                                            seekFeedbackTrigger++
+                                            
+                                            hideController()
+                                        } else {
+                                            lastTapTime = now
+                                            lastTapX = touchStartX
+                                            lastTapY = touchStartY
+                                            tapCount = 1
+                                            
+                                            singleTapJob?.cancel()
+                                            singleTapJob = scope.launch {
+                                                delay(280L)
+                                                tapCount = 0
+                                                lastSeekTime = 0L
+                                                if (isControllerVisible) {
+                                                    hideController()
+                                                } else {
+                                                    showController()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    true
                                 } else {
-                                    false
+                                    true
                                 }
                             }
                             else -> false
@@ -834,8 +937,9 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
         )
         
         // Top Player Bar Controls (Back, Subtitles, Audio, Resize)
+        val showTopBar = isControllerVisible || isAnyMenuOpen
         AnimatedVisibility(
-            visible = isControllerVisible,
+            visible = showTopBar,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn(animationSpec = tween(150)),
             exit = fadeOut(animationSpec = tween(150))
@@ -843,6 +947,16 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
             PlayerTopBar(
                 exoPlayer = exoPlayer,
                 tracks = playerTracks,
+                isSubtitleMenuOpen = isSubtitleMenuOpen,
+                onSubtitleMenuOpenChange = { open ->
+                    isSubtitleMenuOpen = open
+                    if (open) isAudioMenuOpen = false
+                },
+                isAudioMenuOpen = isAudioMenuOpen,
+                onAudioMenuOpenChange = { open ->
+                    isAudioMenuOpen = open
+                    if (open) isSubtitleMenuOpen = false
+                },
                 onNavigateBack = onNavigateBack,
                 onToggleResizeMode = {
                     resizeModeState = when (resizeModeState) {
@@ -868,6 +982,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
                 },
                 onSubtitleSelected = { chosenLang, override ->
+                    isSubtitleMenuOpen = false
                     globalPrefs.edit().putString("global_player_subtitle_lang", chosenLang).apply()
                     if (override == null) {
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
@@ -885,6 +1000,7 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
                     }
                 },
                 onAudioTrackSelected = { override ->
+                    isAudioMenuOpen = false
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                         .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                         .setOverrideForType(override)
@@ -928,15 +1044,16 @@ fun VideoPlayerScreen(videoUrl: String, onNavigateBack: () -> Unit) {
 private fun PlayerTopBar(
     exoPlayer: ExoPlayer,
     tracks: Tracks,
+    isSubtitleMenuOpen: Boolean,
+    onSubtitleMenuOpenChange: (Boolean) -> Unit,
+    isAudioMenuOpen: Boolean,
+    onAudioMenuOpenChange: (Boolean) -> Unit,
     onNavigateBack: () -> Unit,
     onToggleResizeMode: () -> Unit,
     onCustomSubtitleLoaded: (Uri) -> Unit,
     onSubtitleSelected: (String, TrackSelectionOverride?) -> Unit,
     onAudioTrackSelected: (TrackSelectionOverride) -> Unit
 ) {
-    var subtitleMenuExpanded by remember { mutableStateOf(false) }
-    var audioMenuExpanded by remember { mutableStateOf(false) }
-    
     val subtitleItems = remember(tracks) { extractSubtitleTracks(tracks) }
     val audioItems = remember(tracks) { extractAudioTracks(tracks) }
     
@@ -968,12 +1085,12 @@ private fun PlayerTopBar(
 
         // Subtitles Menu
         Box {
-            IconButton(onClick = { subtitleMenuExpanded = true }) {
+            IconButton(onClick = { onSubtitleMenuOpenChange(!isSubtitleMenuOpen) }) {
                 Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
             }
             DropdownMenu(
-                expanded = subtitleMenuExpanded,
-                onDismissRequest = { subtitleMenuExpanded = false },
+                expanded = isSubtitleMenuOpen,
+                onDismissRequest = { onSubtitleMenuOpenChange(false) },
                 modifier = Modifier.background(Color(0xFF202020))
             ) {
                 val isTurnedOff = subtitleItems.all { !it.isSelected }
@@ -984,7 +1101,7 @@ private fun PlayerTopBar(
                     },
                     onClick = {
                         onSubtitleSelected("off", null)
-                        subtitleMenuExpanded = false
+                        onSubtitleMenuOpenChange(false)
                     }
                 )
 
@@ -1005,7 +1122,7 @@ private fun PlayerTopBar(
                             val chosenLang = item.languageCode?.takeIf { it != "und" && it.isNotEmpty() } ?: item.title
                             val override = TrackSelectionOverride(item.group.mediaTrackGroup, listOf(item.trackIndex))
                             onSubtitleSelected(chosenLang, override)
-                            subtitleMenuExpanded = false
+                            onSubtitleMenuOpenChange(false)
                         }
                     )
                 }
@@ -1014,19 +1131,19 @@ private fun PlayerTopBar(
 
         // Audio Tracks Menu
         Box {
-            IconButton(onClick = { audioMenuExpanded = true }) {
+            IconButton(onClick = { onAudioMenuOpenChange(!isAudioMenuOpen) }) {
                 Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
             }
             DropdownMenu(
-                expanded = audioMenuExpanded,
-                onDismissRequest = { audioMenuExpanded = false },
+                expanded = isAudioMenuOpen,
+                onDismissRequest = { onAudioMenuOpenChange(false) },
                 modifier = Modifier.background(Color(0xFF202020))
             ) {
                 if (audioItems.isEmpty()) {
                     DropdownMenuItem(
                         text = { Text("Default Audio", color = Color.White) },
                         trailingIcon = { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.Red, modifier = Modifier.size(20.dp)) },
-                        onClick = { audioMenuExpanded = false }
+                        onClick = { onAudioMenuOpenChange(false) }
                     )
                 } else {
                     audioItems.forEach { item ->
@@ -1045,7 +1162,7 @@ private fun PlayerTopBar(
                             onClick = {
                                 val override = TrackSelectionOverride(item.group.mediaTrackGroup, listOf(item.trackIndex))
                                 onAudioTrackSelected(override)
-                                audioMenuExpanded = false
+                                onAudioMenuOpenChange(false)
                             }
                         )
                     }

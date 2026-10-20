@@ -87,6 +87,14 @@ class SafeMediaCodecAdapter(
         }
     }
 
+    override fun detachOutputSurface() {
+        try {
+            delegate.detachOutputSurface()
+        } catch (e: Exception) {
+            // Safe guard
+        }
+    }
+
     override fun setParameters(params: Bundle) {
         try {
             delegate.setParameters(params)
