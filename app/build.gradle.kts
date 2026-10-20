@@ -127,9 +127,9 @@ dependencies {
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   implementation(libs.media3.exoplayer)
-  // No HLS or DASH modules as per minimal APK size requirements
+  implementation(libs.media3.exoplayer.hls)
+  implementation(libs.media3.exoplayer.dash)
   implementation(libs.media3.ui)
-  implementation(libs.nextlib.media3ext)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

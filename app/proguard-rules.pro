@@ -16,13 +16,6 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# Proguard rules for Media3 and Nextlib
--keep class androidx.media3.exoplayer.** { *; }
--keep class androidx.media3.common.** { *; }
--keep class androidx.media3.ui.** { *; }
--dontwarn androidx.media3.**
-
-# NextLib Media3 Extensions (FFmpeg software fallback)
--keep class io.github.anilbeesetti.nextlib.** { *; }
--keepclassmembers class io.github.anilbeesetti.nextlib.** { *; }
--dontwarn io.github.anilbeesetti.nextlib.**
+# If you keep the line number information, uncomment this to
+# hide the original source file name.
+#-renamesourcefileattribute SourceFile

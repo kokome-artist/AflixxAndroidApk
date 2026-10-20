@@ -12,10 +12,4 @@ class MyPlayerView @JvmOverloads constructor(
     override fun setSystemUiVisibility(visibility: Int) {
         // Ignore legacy system UI changes to prevent ExoPlayer from showing nav bar
     }
-
-    override fun performClick(): Boolean {
-        // Suppress PlayerView's automatic controller toggle on raw clicks.
-        // Controller visibility is strictly managed by confirmed single-tap gestures.
-        return false
-    }
 }
